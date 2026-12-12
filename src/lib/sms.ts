@@ -56,7 +56,10 @@ export function buildAppointmentSmsMessage(
   return lines.join("\n");
 }
 
-function interpretBulkSmsBdResponse(raw: string): {
+function interpretBulkSmsBdResponse(
+  raw: string,
+  httpOk = true
+): {
   ok: boolean;
   code: string;
   detail: string;
@@ -68,22 +71,85 @@ function interpretBulkSmsBdResponse(raw: string): {
   try {
     const parsed = JSON.parse(trimmed) as {
       response_code?: number | string;
+      status_code?: number | string;
+      code?: number | string;
+      status?: boolean | number | string;
+      success?: boolean;
       success_message?: string;
       error_message?: string;
+      message?: string;
+      errors?: Record<string, string[] | string>;
     };
-    if (parsed.response_code !== undefined) {
-      code = String(parsed.response_code);
+
+    const rawCode =
+      parsed.response_code ?? parsed.status_code ?? parsed.code;
+    if (rawCode !== undefined) {
+      code = String(rawCode);
     }
-    if (parsed.success_message) {
-      errorMessage = parsed.success_message;
-    } else if (parsed.error_message) {
+
+    if (parsed.errors && typeof parsed.errors === "object") {
+      const flatErrors = Object.entries(parsed.errors)
+        .map(([field, msgs]) =>
+          `${field}: ${Array.isArray(msgs) ? msgs.join(", ") : String(msgs)}`
+        )
+        .join("; ");
+      return {
+        ok: false,
+        code: rawCode !== undefined ? String(rawCode) : "validation_error",
+        detail: flatErrors || parsed.message || `SMS API error: ${trimmed}`,
+      };
+    }
+
+    if (parsed.error_message) {
       errorMessage = parsed.error_message;
+    } else if (parsed.success_message) {
+      errorMessage = parsed.success_message;
+    } else if (parsed.message) {
+      errorMessage = parsed.message;
+    }
+
+    const statusStr =
+      typeof parsed.status === "string" ? parsed.status.toLowerCase() : "";
+    const explicitFail =
+      parsed.success === false ||
+      parsed.status === false ||
+      statusStr === "error" ||
+      statusStr === "failed" ||
+      statusStr === "fail" ||
+      Boolean(parsed.error_message);
+
+    const explicitSuccess =
+      !explicitFail &&
+      (code === "202" ||
+        code === "200" ||
+        parsed.success === true ||
+        parsed.status === true ||
+        parsed.status === 200 ||
+        statusStr === "success" ||
+        statusStr === "ok" ||
+        statusStr === "sent" ||
+        Boolean(parsed.success_message));
+
+    if (explicitSuccess) {
+      return {
+        ok: true,
+        code: rawCode !== undefined ? String(rawCode) : "200",
+        detail: errorMessage || "SMS submitted successfully via BulkSMSBD.",
+      };
+    }
+
+    if (explicitFail) {
+      return {
+        ok: false,
+        code: rawCode !== undefined ? String(rawCode) : "failed",
+        detail: errorMessage || `BulkSMSBD response: ${trimmed}`,
+      };
     }
   } catch {
     // Plain-text response code from BulkSMSBD
   }
 
-  if (code === "202" || trimmed.includes("202")) {
+  if (code === "202" || (httpOk && trimmed.includes("202"))) {
     return {
       ok: true,
       code: "202",
@@ -153,25 +219,42 @@ export async function sendBulkSmsBd(
   }
 
   try {
-    const form = new URLSearchParams({
-      api_key: apiKey,
-      type: "text",
-      number: recipient,
-      senderid: senderId,
-      message,
-    });
+    const isIsmsEndpoint =
+      apiUrl.includes("isms.bulksmsbd.info") || apiUrl.includes("/api/sendsms");
+
+    const params: Record<string, string> = isIsmsEndpoint
+      ? {
+          api_key: apiKey,
+          senderid: senderId,
+          sender_id: senderId,
+          phone: recipient,
+          number: recipient,
+          type: "text",
+          message,
+        }
+      : {
+          api_key: apiKey,
+          type: "text",
+          number: recipient,
+          phone: recipient,
+          senderid: senderId,
+          message,
+        };
+
+    const form = new URLSearchParams(params);
 
     const res = await fetch(apiUrl, {
       method: "POST",
       headers: {
         "Content-Type": "application/x-www-form-urlencoded",
+        Accept: "application/json",
       },
       body: form.toString(),
       cache: "no-store",
     });
 
     const text = await res.text();
-    const interpreted = interpretBulkSmsBdResponse(text);
+    const interpreted = interpretBulkSmsBdResponse(text, res.ok);
 
     return {
       status: interpreted.ok ? "sent" : "failed",

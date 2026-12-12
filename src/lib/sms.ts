@@ -134,7 +134,7 @@ function interpretBulkSmsBdResponse(
       return {
         ok: true,
         code: rawCode !== undefined ? String(rawCode) : "200",
-        detail: errorMessage || "SMS submitted successfully via BulkSMSBD.",
+        detail: errorMessage || "SMS submitted successfully.",
       };
     }
 
@@ -153,7 +153,7 @@ function interpretBulkSmsBdResponse(
     return {
       ok: true,
       code: "202",
-      detail: errorMessage || "SMS submitted successfully via BulkSMSBD.",
+      detail: errorMessage || "SMS submitted successfully.",
     };
   }
 
@@ -224,22 +224,22 @@ export async function sendBulkSmsBd(
 
     const params: Record<string, string> = isIsmsEndpoint
       ? {
-          api_key: apiKey,
-          senderid: senderId,
-          sender_id: senderId,
-          phone: recipient,
-          number: recipient,
-          type: "text",
-          message,
-        }
+        api_key: apiKey,
+        senderid: senderId,
+        sender_id: senderId,
+        phone: recipient,
+        number: recipient,
+        type: "text",
+        message,
+      }
       : {
-          api_key: apiKey,
-          type: "text",
-          number: recipient,
-          phone: recipient,
-          senderid: senderId,
-          message,
-        };
+        api_key: apiKey,
+        type: "text",
+        number: recipient,
+        phone: recipient,
+        senderid: senderId,
+        message,
+      };
 
     const form = new URLSearchParams(params);
 

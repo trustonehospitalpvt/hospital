@@ -1,0 +1,1187 @@
+"use client";
+
+import Image from "next/image";
+import Link from "next/link";
+import { useCallback, useEffect, useState } from "react";
+import {
+  Activity,
+  ArrowLeft,
+  CalendarCheck,
+  Check,
+  Cloud,
+  Copy,
+  Database,
+  FileText,
+  ImageIcon,
+  LayoutDashboard,
+  Loader2,
+  LogOut,
+  Mail,
+  Plus,
+  RefreshCw,
+  ShieldCheck,
+  Stethoscope,
+  Trash2,
+  Users,
+} from "lucide-react";
+import CloudinaryUploader from "@/components/CloudinaryUploader";
+import type {
+  AppointmentDTO,
+  BlogPostDTO,
+  ContactMessageDTO,
+  DoctorDTO,
+  ServiceDTO,
+} from "@/types/hospil";
+
+type TabId =
+  | "overview"
+  | "doctors"
+  | "services"
+  | "appointments"
+  | "blog"
+  | "messages"
+  | "media";
+
+interface AdminUser {
+  userId: string;
+  email: string;
+  name: string;
+  role: string;
+}
+
+interface CloudMediaItem {
+  url: string;
+  publicId: string;
+  width: number;
+  height: number;
+  format: string;
+  bytes: number;
+  createdAt: string;
+}
+
+export default function AdminDashboard({
+  initialUser,
+}: {
+  initialUser: AdminUser | null;
+}) {
+  const [user, setUser] = useState<AdminUser | null>(initialUser);
+  const [email, setEmail] = useState("admin2@alpo.easy");
+  const [password, setPassword] = useState("");
+  const [authError, setAuthError] = useState("");
+  const [authLoading, setAuthLoading] = useState(false);
+
+  const [activeTab, setActiveTab] = useState<TabId>("overview");
+  const [loadingData, setLoadingData] = useState(false);
+  const [seeding, setSeeding] = useState(false);
+  const [toast, setToast] = useState("");
+
+  const [doctors, setDoctors] = useState<DoctorDTO[]>([]);
+  const [services, setServices] = useState<ServiceDTO[]>([]);
+  const [appointments, setAppointments] = useState<AppointmentDTO[]>([]);
+  const [posts, setPosts] = useState<BlogPostDTO[]>([]);
+  const [messages, setMessages] = useState<ContactMessageDTO[]>([]);
+  const [media, setMedia] = useState<CloudMediaItem[]>([]);
+  const [health, setHealth] = useState<{
+    cloudName?: string;
+    mode?: string;
+  } | null>(null);
+
+  // Forms
+  const [docForm, setDocForm] = useState({
+    name: "",
+    specialty: "",
+    department: "Cardiology",
+    qualification: "MBBS, MD",
+    experienceYears: 8,
+    consultationFee: 100,
+    availability: "Sun - Thu, 9:00 AM - 4:00 PM",
+    bio: "",
+    imageUrl: "",
+    imagePublicId: "",
+  });
+
+  const [svcForm, setSvcForm] = useState({
+    title: "",
+    department: "Cardiology",
+    shortDescription: "",
+    description: "",
+    priceRange: "$80 - $300",
+    features: "24/7 Care, Specialist Review, Digital Reports",
+    imageUrl: "",
+    imagePublicId: "",
+  });
+
+  const [blogForm, setBlogForm] = useState({
+    title: "",
+    category: "Cardiology",
+    excerpt: "",
+    content: "",
+    author: "Hospil Editorial Team",
+    readTime: "4 min read",
+    imageUrl: "",
+    imagePublicId: "",
+  });
+
+  const [standaloneImage, setStandaloneImage] = useState({
+    url: "",
+    publicId: "",
+  });
+  const [copiedId, setCopiedId] = useState("");
+
+  function showToast(msg: string) {
+    setToast(msg);
+    setTimeout(() => setToast(""), 3500);
+  }
+
+  const fetchAll = useCallback(async () => {
+    setLoadingData(true);
+    try {
+      const [hRes, dRes, sRes, aRes, bRes, mRes, cRes] = await Promise.all([
+        fetch("/api/health"),
+        fetch("/api/doctors"),
+        fetch("/api/services"),
+        fetch("/api/appointments"),
+        fetch("/api/blog"),
+        fetch("/api/contact"),
+        fetch("/api/upload"),
+      ]);
+
+      if (hRes.ok) {
+        const h = await hRes.json();
+        setHealth({
+          cloudName: h.cloudinary?.cloudName,
+          mode: h.database?.mode,
+        });
+      }
+      if (dRes.ok) setDoctors((await dRes.json()).doctors || []);
+      if (sRes.ok) setServices((await sRes.json()).services || []);
+      if (aRes.ok) setAppointments((await aRes.json()).appointments || []);
+      if (bRes.ok) setPosts((await bRes.json()).posts || []);
+      if (mRes.ok) setMessages((await mRes.json()).messages || []);
+      if (cRes.ok) setMedia((await cRes.json()).images || []);
+    } finally {
+      setLoadingData(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (user) {
+      fetchAll();
+    }
+  }, [user, fetchAll]);
+
+  async function handleLogin(e: React.FormEvent) {
+    e.preventDefault();
+    setAuthLoading(true);
+    setAuthError("");
+    try {
+      const res = await fetch("/api/auth/login", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ email, password }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Invalid credentials");
+      setUser(data.user);
+      setPassword("");
+    } catch (err) {
+      setAuthError(err instanceof Error ? err.message : "Login failed");
+    } finally {
+      setAuthLoading(false);
+    }
+  }
+
+  async function handleLogout() {
+    await fetch("/api/auth/logout", { method: "POST" });
+    setUser(null);
+  }
+
+  async function handleSeed(force = false) {
+    setSeeding(true);
+    try {
+      const res = await fetch("/api/seed", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ force }),
+      });
+      const data = await res.json();
+      if (!res.ok) throw new Error(data.error || "Seeding failed");
+      showToast(
+        `Seeded MongoDB! Hosted ${data.summary?.cloudinaryHosted || 0} images on Cloudinary.`
+      );
+      await fetchAll();
+    } catch (err) {
+      showToast(err instanceof Error ? err.message : "Seed error");
+    } finally {
+      setSeeding(false);
+    }
+  }
+
+  async function handleCreateDoctor(e: React.FormEvent) {
+    e.preventDefault();
+    if (!docForm.imageUrl) {
+      showToast("Please upload a doctor photo to Cloudinary first.");
+      return;
+    }
+    const res = await fetch("/api/doctors", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(docForm),
+    });
+    if (res.ok) {
+      showToast("Doctor saved to MongoDB!");
+      setDocForm({
+        name: "",
+        specialty: "",
+        department: "Cardiology",
+        qualification: "MBBS, MD",
+        experienceYears: 8,
+        consultationFee: 100,
+        availability: "Sun - Thu, 9:00 AM - 4:00 PM",
+        bio: "",
+        imageUrl: "",
+        imagePublicId: "",
+      });
+      fetchAll();
+    } else {
+      const err = await res.json();
+      showToast(err.error || "Failed to create doctor");
+    }
+  }
+
+  async function handleDeleteDoctor(id: string) {
+    await fetch(`/api/doctors/${id}`, { method: "DELETE" });
+    showToast("Doctor deleted from MongoDB & Cloudinary.");
+    fetchAll();
+  }
+
+  async function handleCreateService(e: React.FormEvent) {
+    e.preventDefault();
+    if (!svcForm.imageUrl) {
+      showToast("Please upload a department image to Cloudinary first.");
+      return;
+    }
+    const res = await fetch("/api/services", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(svcForm),
+    });
+    if (res.ok) {
+      showToast("Service saved to MongoDB!");
+      setSvcForm({
+        title: "",
+        department: "Cardiology",
+        shortDescription: "",
+        description: "",
+        priceRange: "$80 - $300",
+        features: "24/7 Care, Specialist Review, Digital Reports",
+        imageUrl: "",
+        imagePublicId: "",
+      });
+      fetchAll();
+    } else {
+      const err = await res.json();
+      showToast(err.error || "Failed to create service");
+    }
+  }
+
+  async function handleDeleteService(id: string) {
+    await fetch(`/api/services/${id}`, { method: "DELETE" });
+    showToast("Service deleted.");
+    fetchAll();
+  }
+
+  async function handleUpdateAppointment(id: string, status: string) {
+    await fetch(`/api/appointments/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    showToast(`Appointment marked as ${status}.`);
+    fetchAll();
+  }
+
+  async function handleDeleteAppointment(id: string) {
+    await fetch(`/api/appointments/${id}`, { method: "DELETE" });
+    showToast("Appointment removed.");
+    fetchAll();
+  }
+
+  async function handleCreateBlog(e: React.FormEvent) {
+    e.preventDefault();
+    if (!blogForm.imageUrl) {
+      showToast("Please upload a cover image to Cloudinary first.");
+      return;
+    }
+    const res = await fetch("/api/blog", {
+      method: "POST",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify(blogForm),
+    });
+    if (res.ok) {
+      showToast("Article published to MongoDB!");
+      setBlogForm({
+        title: "",
+        category: "Cardiology",
+        excerpt: "",
+        content: "",
+        author: "Hospil Editorial Team",
+        readTime: "4 min read",
+        imageUrl: "",
+        imagePublicId: "",
+      });
+      fetchAll();
+    } else {
+      const err = await res.json();
+      showToast(err.error || "Failed to publish post");
+    }
+  }
+
+  async function handleDeleteBlog(id: string) {
+    await fetch(`/api/blog/${id}`, { method: "DELETE" });
+    showToast("Article deleted.");
+    fetchAll();
+  }
+
+  async function handleMarkRead(id: string, status: "read" | "unread") {
+    await fetch(`/api/contact/${id}`, {
+      method: "PATCH",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ status }),
+    });
+    fetchAll();
+  }
+
+  async function handleDeleteMessage(id: string) {
+    await fetch(`/api/contact/${id}`, { method: "DELETE" });
+    showToast("Message deleted.");
+    fetchAll();
+  }
+
+  async function handleDeleteMedia(publicId: string) {
+    await fetch(`/api/upload?publicId=${encodeURIComponent(publicId)}`, {
+      method: "DELETE",
+    });
+    showToast("Deleted image from Cloudinary.");
+    fetchAll();
+  }
+
+  if (!user) {
+    return (
+      <div className="min-h-screen bg-gradient-to-br from-[#0A1D37] via-slate-900 to-teal-950 flex items-center justify-center p-4">
+        <div className="w-full max-w-md bg-white rounded-3xl p-8 shadow-2xl space-y-6">
+          <div className="text-center space-y-2">
+            <div className="w-12 h-12 rounded-2xl bg-gradient-to-br from-teal-500 to-sky-600 text-white flex items-center justify-center mx-auto shadow-lg">
+              <ShieldCheck className="w-6 h-6" />
+            </div>
+            <h1 className="text-2xl font-extrabold text-[#0A1D37]">
+              Hospil Admin Portal
+            </h1>
+            <p className="text-xs text-slate-500">
+              Sign in with your ENV Super Admin credentials to manage MongoDB
+              records &amp; Cloudinary uploads.
+            </p>
+          </div>
+
+          {authError && (
+            <div className="p-3 rounded-xl bg-red-50 text-red-700 text-xs font-medium border border-red-200">
+              {authError}
+            </div>
+          )}
+
+          <form onSubmit={handleLogin} className="space-y-4">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Admin Email
+              </label>
+              <input
+                type="email"
+                required
+                value={email}
+                onChange={(e) => setEmail(e.target.value)}
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+              />
+            </div>
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Password
+              </label>
+              <input
+                type="password"
+                required
+                value={password}
+                onChange={(e) => setPassword(e.target.value)}
+                placeholder="Enter ADMIN_PASSWORD"
+                className="w-full px-4 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-teal-500"
+              />
+            </div>
+
+            <button
+              type="submit"
+              disabled={authLoading}
+              className="w-full py-3 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold flex items-center justify-center gap-2 transition-colors"
+            >
+              {authLoading && <Loader2 className="w-4 h-4 animate-spin" />}
+              <span>Sign In to Dashboard</span>
+            </button>
+          </form>
+
+          <div className="text-center pt-2 border-t border-slate-100">
+            <Link
+              href="/"
+              className="inline-flex items-center gap-1.5 text-xs font-semibold text-slate-500 hover:text-teal-700"
+            >
+              <ArrowLeft className="w-3.5 h-3.5" />
+              Back to Hospital Website
+            </Link>
+          </div>
+        </div>
+      </div>
+    );
+  }
+
+  const TABS: { id: TabId; label: string; icon: React.ElementType; count?: number }[] = [
+    { id: "overview", label: "Overview", icon: LayoutDashboard },
+    { id: "doctors", label: "Doctors", icon: Users, count: doctors.length },
+    { id: "services", label: "Services", icon: Stethoscope, count: services.length },
+    { id: "appointments", label: "Appointments", icon: CalendarCheck, count: appointments.length },
+    { id: "blog", label: "Blog Posts", icon: FileText, count: posts.length },
+    { id: "messages", label: "Messages", icon: Mail, count: messages.length },
+    { id: "media", label: "Cloudinary", icon: ImageIcon, count: media.length },
+  ];
+
+  return (
+    <div className="min-h-screen bg-slate-50 flex flex-col">
+      {/* Top Bar */}
+      <header className="bg-[#0A1D37] text-white sticky top-0 z-30 shadow-md">
+        <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
+          <div className="flex items-center gap-3">
+            <Link href="/" className="flex items-center gap-2">
+              <div className="w-9 h-9 rounded-xl bg-gradient-to-br from-teal-400 to-sky-500 flex items-center justify-center">
+                <Activity className="w-5 h-5 text-white" />
+              </div>
+              <span className="font-extrabold text-lg">
+                Hospil <span className="text-teal-400">Admin</span>
+              </span>
+            </Link>
+            <span className="hidden sm:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 text-[11px] text-teal-300">
+              <Database className="w-3 h-3" />
+              MongoDB {health?.mode || "prod"}
+            </span>
+            <span className="hidden md:inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-white/10 text-[11px] text-sky-300">
+              <Cloud className="w-3 h-3" />
+              Cloudinary: {health?.cloudName || "connected"}
+            </span>
+          </div>
+
+          <div className="flex items-center gap-3">
+            <button
+              type="button"
+              onClick={fetchAll}
+              className="p-2 rounded-lg bg-white/10 hover:bg-white/20 text-white"
+              title="Refresh Data"
+            >
+              <RefreshCw className={`w-4 h-4 ${loadingData ? "animate-spin" : ""}`} />
+            </button>
+            <Link
+              href="/"
+              className="hidden sm:inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-white/10 hover:bg-white/20 text-xs font-semibold"
+            >
+              View Site
+            </Link>
+            <button
+              type="button"
+              onClick={handleLogout}
+              className="inline-flex items-center gap-1.5 px-3 py-1.5 rounded-lg bg-rose-500/20 hover:bg-rose-500/30 text-rose-200 text-xs font-semibold"
+            >
+              <LogOut className="w-3.5 h-3.5" />
+              Logout
+            </button>
+          </div>
+        </div>
+      </header>
+
+      {toast && (
+        <div className="fixed bottom-5 right-5 z-50 bg-[#0A1D37] text-white px-5 py-3 rounded-2xl shadow-xl border border-teal-500/40 text-sm font-medium">
+          {toast}
+        </div>
+      )}
+
+      <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full flex-1 space-y-6">
+        {/* Tabs */}
+        <div className="flex flex-wrap gap-2 bg-white p-2 rounded-2xl border border-slate-200/80 shadow-xs">
+          {TABS.map((t) => {
+            const Icon = t.icon;
+            const active = activeTab === t.id;
+            return (
+              <button
+                key={t.id}
+                type="button"
+                onClick={() => setActiveTab(t.id)}
+                className={`inline-flex items-center gap-2 px-4 py-2 rounded-xl text-xs font-semibold transition-all ${active
+                  ? "bg-teal-600 text-white shadow-xs"
+                  : "text-slate-600 hover:bg-slate-100"
+                  }`}
+              >
+                <Icon className="w-4 h-4" />
+                <span>{t.label}</span>
+                {typeof t.count === "number" && (
+                  <span
+                    className={`px-1.5 py-0.5 rounded-full text-[10px] ${active ? "bg-white/20 text-white" : "bg-slate-200 text-slate-700"
+                      }`}
+                  >
+                    {t.count}
+                  </span>
+                )}
+              </button>
+            );
+          })}
+        </div>
+
+        {/* OVERVIEW */}
+        {activeTab === "overview" && (
+          <div className="space-y-6">
+            <div className="grid grid-cols-2 lg:grid-cols-4 gap-5">
+              {[
+                { label: "Total Doctors", value: doctors.length, color: "text-teal-600" },
+                { label: "Medical Services", value: services.length, color: "text-sky-600" },
+                { label: "Appointments", value: appointments.length, color: "text-indigo-600" },
+                { label: "Cloudinary Assets", value: media.length, color: "text-amber-600" },
+              ].map((stat) => (
+                <div
+                  key={stat.label}
+                  className="bg-white rounded-2xl p-6 border border-slate-100 shadow-xs"
+                >
+                  <p className="text-xs font-semibold text-slate-500">
+                    {stat.label}
+                  </p>
+                  <p className={`text-3xl font-extrabold mt-2 ${stat.color}`}>
+                    {stat.value}
+                  </p>
+                </div>
+              ))}
+            </div>
+
+            <div className="bg-white rounded-3xl p-6 border border-slate-100 shadow-xs flex flex-col md:flex-row items-start md:items-center justify-between gap-4">
+              <div>
+                <h2 className="text-lg font-bold text-[#0A1D37]">
+                  Welcome, {user.name}
+                </h2>
+                <p className="text-sm text-slate-600 mt-1">
+                  Signed in as <strong>{user.email}</strong> ({user.role}). All
+                  records sync live to MongoDB Atlas and images host directly on
+                  Cloudinary.
+                </p>
+              </div>
+              <div className="flex flex-wrap gap-2">
+                <button
+                  type="button"
+                  disabled={seeding}
+                  onClick={() => handleSeed(false)}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-xs font-semibold"
+                >
+                  {seeding ? (
+                    <Loader2 className="w-4 h-4 animate-spin" />
+                  ) : (
+                    <Database className="w-4 h-4" />
+                  )}
+                  Seed Missing Data
+                </button>
+                <button
+                  type="button"
+                  disabled={seeding}
+                  onClick={() => handleSeed(true)}
+                  className="inline-flex items-center gap-2 px-4 py-2.5 rounded-xl bg-slate-900 hover:bg-slate-800 text-white text-xs font-semibold"
+                >
+                  Re-seed &amp; Re-host Images
+                </button>
+              </div>
+            </div>
+          </div>
+        )}
+
+        {/* DOCTORS TAB */}
+        {activeTab === "doctors" && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <form
+              onSubmit={handleCreateDoctor}
+              className="lg:col-span-5 bg-white rounded-3xl p-6 border border-slate-100 shadow-xs space-y-4 h-fit"
+            >
+              <h2 className="font-bold text-base text-[#0A1D37] flex items-center gap-2">
+                <Plus className="w-4 h-4 text-teal-600" />
+                Add Specialist Doctor
+              </h2>
+
+              <CloudinaryUploader
+                folder="hospil/doctors"
+                label="Doctor Portrait (Cloudinary)"
+                value={docForm.imageUrl}
+                publicId={docForm.imagePublicId}
+                onChange={(url, publicId) =>
+                  setDocForm((f) => ({ ...f, imageUrl: url, imagePublicId: publicId }))
+                }
+              />
+
+              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <input
+                  required
+                  placeholder="Doctor Full Name"
+                  value={docForm.name}
+                  onChange={(e) => setDocForm({ ...docForm, name: e.target.value })}
+                  className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                />
+                <input
+                  required
+                  placeholder="Specialty (e.g. Cardiologist)"
+                  value={docForm.specialty}
+                  onChange={(e) =>
+                    setDocForm({ ...docForm, specialty: e.target.value })
+                  }
+                  className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                />
+                <select
+                  value={docForm.department}
+                  onChange={(e) =>
+                    setDocForm({ ...docForm, department: e.target.value })
+                  }
+                  className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"
+                >
+                  {[
+                    "Cardiology",
+                    "Neurology",
+                    "Orthopedics",
+                    "Pediatrics",
+                    "Dental Care",
+                    "Diagnostics",
+                  ].map((d) => (
+                    <option key={d} value={d}>
+                      {d}
+                    </option>
+                  ))}
+                </select>
+                <input
+                  required
+                  placeholder="Qualification (MBBS, MD)"
+                  value={docForm.qualification}
+                  onChange={(e) =>
+                    setDocForm({ ...docForm, qualification: e.target.value })
+                  }
+                  className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                />
+                <input
+                  type="number"
+                  placeholder="Years Experience"
+                  value={docForm.experienceYears}
+                  onChange={(e) =>
+                    setDocForm({
+                      ...docForm,
+                      experienceYears: Number(e.target.value),
+                    })
+                  }
+                  className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                />
+                <input
+                  type="number"
+                  placeholder="Fee ($)"
+                  value={docForm.consultationFee}
+                  onChange={(e) =>
+                    setDocForm({
+                      ...docForm,
+                      consultationFee: Number(e.target.value),
+                    })
+                  }
+                  className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                />
+              </div>
+
+              <input
+                placeholder="Availability Schedule"
+                value={docForm.availability}
+                onChange={(e) =>
+                  setDocForm({ ...docForm, availability: e.target.value })
+                }
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+              />
+
+              <textarea
+                required
+                rows={3}
+                placeholder="Short professional bio..."
+                value={docForm.bio}
+                onChange={(e) => setDocForm({ ...docForm, bio: e.target.value })}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+              />
+
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold"
+              >
+                Save Doctor to MongoDB
+              </button>
+            </form>
+
+            <div className="lg:col-span-7 space-y-3">
+              {doctors.map((doc) => (
+                <div
+                  key={doc._id}
+                  className="bg-white rounded-2xl p-4 border border-slate-100 shadow-xs flex items-center gap-4"
+                >
+                  <div className="relative w-16 h-16 rounded-xl overflow-hidden bg-slate-100 shrink-0">
+                    <Image
+                      src={doc.imageUrl}
+                      alt={doc.name}
+                      fill
+                      sizes="64px"
+                      className="object-cover object-top"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold text-sm text-[#0A1D37]">{doc.name}</p>
+                    <p className="text-xs text-teal-700 font-medium">
+                      {doc.specialty} · {doc.department}
+                    </p>
+                    <p className="text-[11px] text-slate-500 truncate">
+                      {doc.qualification} · ${doc.consultationFee}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteDoctor(doc._id)}
+                    className="p-2 rounded-lg text-rose-600 hover:bg-rose-50"
+                    title="Delete Doctor"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* SERVICES TAB */}
+        {activeTab === "services" && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <form
+              onSubmit={handleCreateService}
+              className="lg:col-span-5 bg-white rounded-3xl p-6 border border-slate-100 shadow-xs space-y-4 h-fit"
+            >
+              <h2 className="font-bold text-base text-[#0A1D37] flex items-center gap-2">
+                <Plus className="w-4 h-4 text-teal-600" />
+                Add Medical Service
+              </h2>
+
+              <CloudinaryUploader
+                folder="hospil/services"
+                label="Service Cover Photo (Cloudinary)"
+                value={svcForm.imageUrl}
+                publicId={svcForm.imagePublicId}
+                onChange={(url, publicId) =>
+                  setSvcForm((f) => ({ ...f, imageUrl: url, imagePublicId: publicId }))
+                }
+              />
+
+              <input
+                required
+                placeholder="Service Title"
+                value={svcForm.title}
+                onChange={(e) => setSvcForm({ ...svcForm, title: e.target.value })}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+              />
+              <div className="grid grid-cols-2 gap-3">
+                <input
+                  required
+                  placeholder="Department"
+                  value={svcForm.department}
+                  onChange={(e) =>
+                    setSvcForm({ ...svcForm, department: e.target.value })
+                  }
+                  className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                />
+                <input
+                  placeholder="Price Range ($60 - $250)"
+                  value={svcForm.priceRange}
+                  onChange={(e) =>
+                    setSvcForm({ ...svcForm, priceRange: e.target.value })
+                  }
+                  className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                />
+              </div>
+              <input
+                required
+                placeholder="Short Summary"
+                value={svcForm.shortDescription}
+                onChange={(e) =>
+                  setSvcForm({ ...svcForm, shortDescription: e.target.value })
+                }
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+              />
+              <textarea
+                rows={3}
+                placeholder="Detailed Description"
+                value={svcForm.description}
+                onChange={(e) =>
+                  setSvcForm({ ...svcForm, description: e.target.value })
+                }
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+              />
+              <input
+                placeholder="Features (comma separated)"
+                value={svcForm.features}
+                onChange={(e) =>
+                  setSvcForm({ ...svcForm, features: e.target.value })
+                }
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+              />
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold"
+              >
+                Save Service to MongoDB
+              </button>
+            </form>
+
+            <div className="lg:col-span-7 space-y-3">
+              {services.map((svc) => (
+                <div
+                  key={svc._id}
+                  className="bg-white rounded-2xl p-4 border border-slate-100 shadow-xs flex items-center gap-4"
+                >
+                  <div className="relative w-16 h-16 rounded-xl overflow-hidden bg-slate-100 shrink-0">
+                    <Image
+                      src={svc.imageUrl}
+                      alt={svc.title}
+                      fill
+                      sizes="64px"
+                      className="object-cover"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold text-sm text-[#0A1D37]">{svc.title}</p>
+                    <p className="text-xs text-teal-700">
+                      {svc.department} · {svc.priceRange}
+                    </p>
+                    <p className="text-xs text-slate-500 truncate">
+                      {svc.shortDescription}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteService(svc._id)}
+                    className="p-2 rounded-lg text-rose-600 hover:bg-rose-50"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* APPOINTMENTS TAB */}
+        {activeTab === "appointments" && (
+          <div className="bg-white rounded-3xl border border-slate-100 shadow-xs overflow-x-auto">
+            <table className="w-full text-left text-sm">
+              <thead className="bg-slate-50 text-xs uppercase text-slate-500 border-b border-slate-100">
+                <tr>
+                  <th className="px-5 py-3.5">Code</th>
+                  <th className="px-5 py-3.5">Patient</th>
+                  <th className="px-5 py-3.5">Doctor / Dept</th>
+                  <th className="px-5 py-3.5">Schedule</th>
+                  <th className="px-5 py-3.5">Status</th>
+                  <th className="px-5 py-3.5 text-right">Action</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {appointments.map((apt) => (
+                  <tr key={apt._id} className="hover:bg-slate-50/70">
+                    <td className="px-5 py-4 font-mono text-xs font-bold text-teal-700">
+                      {apt.bookingCode}
+                    </td>
+                    <td className="px-5 py-4">
+                      <p className="font-semibold text-[#0A1D37]">
+                        {apt.patientName}
+                      </p>
+                      <p className="text-xs text-slate-500">
+                        {apt.patientPhone} · {apt.patientEmail}
+                      </p>
+                    </td>
+                    <td className="px-5 py-4">
+                      <p className="font-medium text-slate-800">{apt.doctorName}</p>
+                      <p className="text-xs text-slate-500">{apt.department}</p>
+                    </td>
+                    <td className="px-5 py-4 text-xs text-slate-600">
+                      <p className="font-semibold text-slate-800">
+                        {apt.appointmentDate}
+                      </p>
+                      <p>{apt.timeSlot}</p>
+                    </td>
+                    <td className="px-5 py-4">
+                      <select
+                        value={apt.status}
+                        onChange={(e) =>
+                          handleUpdateAppointment(apt._id, e.target.value)
+                        }
+                        className="px-2.5 py-1.5 rounded-lg border border-slate-200 text-xs font-semibold bg-white"
+                      >
+                        <option value="pending">Pending</option>
+                        <option value="confirmed">Confirmed</option>
+                        <option value="completed">Completed</option>
+                        <option value="cancelled">Cancelled</option>
+                      </select>
+                    </td>
+                    <td className="px-5 py-4 text-right">
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteAppointment(apt._id)}
+                        className="p-2 rounded-lg text-rose-600 hover:bg-rose-50"
+                      >
+                        <Trash2 className="w-4 h-4" />
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+
+        {/* BLOG TAB */}
+        {activeTab === "blog" && (
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
+            <form
+              onSubmit={handleCreateBlog}
+              className="lg:col-span-5 bg-white rounded-3xl p-6 border border-slate-100 shadow-xs space-y-4 h-fit"
+            >
+              <h2 className="font-bold text-base text-[#0A1D37]">
+                Publish Health Article
+              </h2>
+              <CloudinaryUploader
+                folder="hospil/blog"
+                label="Article Cover Image (Cloudinary)"
+                value={blogForm.imageUrl}
+                publicId={blogForm.imagePublicId}
+                onChange={(url, publicId) =>
+                  setBlogForm((f) => ({ ...f, imageUrl: url, imagePublicId: publicId }))
+                }
+              />
+              <input
+                required
+                placeholder="Article Title"
+                value={blogForm.title}
+                onChange={(e) => setBlogForm({ ...blogForm, title: e.target.value })}
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+              />
+              <div className="grid grid-cols-2 gap-3">
+                <input
+                  required
+                  placeholder="Category"
+                  value={blogForm.category}
+                  onChange={(e) =>
+                    setBlogForm({ ...blogForm, category: e.target.value })
+                  }
+                  className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                />
+                <input
+                  placeholder="Author"
+                  value={blogForm.author}
+                  onChange={(e) =>
+                    setBlogForm({ ...blogForm, author: e.target.value })
+                  }
+                  className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                />
+              </div>
+              <input
+                required
+                placeholder="Short Excerpt"
+                value={blogForm.excerpt}
+                onChange={(e) =>
+                  setBlogForm({ ...blogForm, excerpt: e.target.value })
+                }
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+              />
+              <textarea
+                required
+                rows={4}
+                placeholder="Full article body..."
+                value={blogForm.content}
+                onChange={(e) =>
+                  setBlogForm({ ...blogForm, content: e.target.value })
+                }
+                className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+              />
+              <button
+                type="submit"
+                className="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold"
+              >
+                Publish Article
+              </button>
+            </form>
+
+            <div className="lg:col-span-7 space-y-3">
+              {posts.map((post) => (
+                <div
+                  key={post._id}
+                  className="bg-white rounded-2xl p-4 border border-slate-100 shadow-xs flex items-center gap-4"
+                >
+                  <div className="relative w-16 h-16 rounded-xl overflow-hidden bg-slate-100 shrink-0">
+                    <Image
+                      src={post.imageUrl}
+                      alt={post.title}
+                      fill
+                      sizes="64px"
+                      className="object-cover"
+                    />
+                  </div>
+                  <div className="min-w-0 flex-1">
+                    <p className="font-bold text-sm text-[#0A1D37]">{post.title}</p>
+                    <p className="text-xs text-teal-700">
+                      {post.category} · {post.author}
+                    </p>
+                  </div>
+                  <button
+                    type="button"
+                    onClick={() => handleDeleteBlog(post._id)}
+                    className="p-2 rounded-lg text-rose-600 hover:bg-rose-50"
+                  >
+                    <Trash2 className="w-4 h-4" />
+                  </button>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+
+        {/* MESSAGES TAB */}
+        {activeTab === "messages" && (
+          <div className="space-y-3">
+            {messages.length === 0 ? (
+              <div className="bg-white rounded-2xl p-10 text-center text-slate-500 text-sm">
+                No contact inquiries yet.
+              </div>
+            ) : (
+              messages.map((m) => (
+                <div
+                  key={m._id}
+                  className="bg-white rounded-2xl p-5 border border-slate-100 shadow-xs flex flex-col sm:flex-row sm:items-center justify-between gap-4"
+                >
+                  <div className="space-y-1">
+                    <div className="flex items-center gap-2">
+                      <span
+                        className={`px-2 py-0.5 rounded-full text-[10px] font-bold uppercase ${m.status === "unread"
+                          ? "bg-teal-100 text-teal-800"
+                          : "bg-slate-100 text-slate-600"
+                          }`}
+                      >
+                        {m.status}
+                      </span>
+                      <p className="font-bold text-sm text-[#0A1D37]">
+                        {m.subject}
+                      </p>
+                    </div>
+                    <p className="text-xs text-slate-500">
+                      {m.name} ({m.email} {m.phone ? `· ${m.phone}` : ""})
+                    </p>
+                    <p className="text-sm text-slate-700 pt-1">{m.message}</p>
+                  </div>
+                  <div className="flex items-center gap-2 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        handleMarkRead(
+                          m._id,
+                          m.status === "unread" ? "read" : "unread"
+                        )
+                      }
+                      className="px-3 py-1.5 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700"
+                    >
+                      Mark {m.status === "unread" ? "Read" : "Unread"}
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteMessage(m._id)}
+                      className="p-2 rounded-lg text-rose-600 hover:bg-rose-50"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
+                </div>
+              ))
+            )}
+          </div>
+        )}
+
+        {/* CLOUDINARY MEDIA TAB */}
+        {activeTab === "media" && (
+          <div className="space-y-6">
+            <div className="bg-white rounded-3xl p-6 border border-slate-100 shadow-xs max-w-xl">
+              <CloudinaryUploader
+                folder="hospil/gallery"
+                label="Upload Any Image Directly to Cloudinary"
+                value={standaloneImage.url}
+                publicId={standaloneImage.publicId}
+                onChange={(url, publicId) => {
+                  setStandaloneImage({ url, publicId });
+                  if (url) {
+                    showToast("Image hosted on Cloudinary!");
+                    fetchAll();
+                  }
+                }}
+              />
+            </div>
+
+            <div className="grid grid-cols-2 sm:grid-cols-3 lg:grid-cols-5 gap-4">
+              {media.map((item) => (
+                <div
+                  key={item.publicId}
+                  className="bg-white rounded-2xl overflow-hidden border border-slate-100 shadow-xs flex flex-col"
+                >
+                  <div className="relative h-36 bg-slate-100">
+                    <Image
+                      src={item.url}
+                      alt={item.publicId}
+                      fill
+                      sizes="220px"
+                      className="object-cover"
+                    />
+                  </div>
+                  <div className="p-3 space-y-2">
+                    <p className="text-[11px] font-mono text-slate-600 truncate">
+                      {item.publicId}
+                    </p>
+                    <div className="flex items-center justify-between">
+                      <button
+                        type="button"
+                        onClick={() => {
+                          navigator.clipboard.writeText(item.url);
+                          setCopiedId(item.publicId);
+                          setTimeout(() => setCopiedId(""), 1500);
+                        }}
+                        className="inline-flex items-center gap-1 text-xs font-semibold text-teal-700 hover:text-teal-900"
+                      >
+                        {copiedId === item.publicId ? (
+                          <Check className="w-3.5 h-3.5" />
+                        ) : (
+                          <Copy className="w-3.5 h-3.5" />
+                        )}
+                        {copiedId === item.publicId ? "Copied" : "Copy"}
+                      </button>
+                      <button
+                        type="button"
+                        onClick={() => handleDeleteMedia(item.publicId)}
+                        className="text-rose-600 hover:text-rose-800"
+                        title="Delete from Cloudinary"
+                      >
+                        <Trash2 className="w-3.5 h-3.5" />
+                      </button>
+                    </div>
+                  </div>
+                </div>
+              ))}
+            </div>
+          </div>
+        )}
+      </div>
+    </div>
+  );
+}
+

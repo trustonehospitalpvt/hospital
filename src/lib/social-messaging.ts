@@ -1,0 +1,350 @@
+import crypto from "crypto";
+import { connectDB } from "@/lib/mongodb";
+import { processPatientMessage, type ChatContext } from "@/lib/chatbot";
+import type { ChatHistoryTurn } from "@/lib/gemini";
+import SocialConnection from "@/models/SocialConnection";
+import SocialSession from "@/models/SocialSession";
+
+const GRAPH_VERSION = "v21.0";
+
+function stripQuotes(val: string | undefined): string {
+  return (val || "").trim().replace(/^['"]|['"]$/g, "").trim();
+}
+
+export function getMetaWebhookVerifyToken(): string {
+  return (
+    stripQuotes(process.env.META_WEBHOOK_VERIFY_TOKEN) ||
+    stripQuotes(process.env.FACEBOOK_VERIFY_TOKEN) ||
+    stripQuotes(process.env.WHATSAPP_VERIFY_TOKEN)
+  );
+}
+
+export function getFacebookAppConfig() {
+  return {
+    appId: stripQuotes(process.env.FACEBOOK_APP_ID),
+    appSecret: stripQuotes(process.env.FACEBOOK_APP_SECRET),
+    envPageId: stripQuotes(process.env.FACEBOOK_PAGE_ID),
+    envPageAccessToken: stripQuotes(process.env.FACEBOOK_PAGE_ACCESS_TOKEN),
+  };
+}
+
+export function getWhatsAppConfig() {
+  return {
+    phoneNumberId: stripQuotes(process.env.WHATSAPP_PHONE_NUMBER_ID),
+    accessToken: stripQuotes(process.env.WHATSAPP_ACCESS_TOKEN),
+  };
+}
+
+export function verifyMetaSignature(
+  rawBody: string,
+  signatureHeader: string | null
+): boolean {
+  const { appSecret } = getFacebookAppConfig();
+  if (!appSecret) {
+    // Allow local/testing setups where FACEBOOK_APP_SECRET isn't configured yet
+    return true;
+  }
+  if (!signatureHeader || !signatureHeader.startsWith("sha256=")) {
+    return false;
+  }
+  const expected =
+    "sha256=" +
+    crypto.createHmac("sha256", appSecret).update(rawBody).digest("hex");
+  const a = Buffer.from(signatureHeader);
+  const b = Buffer.from(expected);
+  if (a.length !== b.length) return false;
+  return crypto.timingSafeEqual(a, b);
+}
+
+function splitLongText(text: string, maxLen = 1900): string[] {
+  const cleaned = text.trim();
+  if (cleaned.length <= maxLen) return [cleaned];
+
+  const chunks: string[] = [];
+  let remaining = cleaned;
+  while (remaining.length > maxLen) {
+    let splitAt = remaining.lastIndexOf("\n", maxLen);
+    if (splitAt < maxLen * 0.4) {
+      splitAt = remaining.lastIndexOf(" ", maxLen);
+    }
+    if (splitAt < 1) splitAt = maxLen;
+    chunks.push(remaining.slice(0, splitAt).trim());
+    remaining = remaining.slice(splitAt).trim();
+  }
+  if (remaining) chunks.push(remaining);
+  return chunks;
+}
+
+export async function getActiveFacebookCredentials(): Promise<{
+  pageId: string;
+  pageName: string;
+  pageAccessToken: string;
+  autoReplyEnabled: boolean;
+}> {
+  await connectDB().catch(() => {});
+  const dbConn = await SocialConnection.findOne({ platform: "facebook" })
+    .lean()
+    .catch(() => null);
+  const envCfg = getFacebookAppConfig();
+
+  if (dbConn?.active && dbConn.pageAccessToken) {
+    return {
+      pageId: dbConn.pageId || envCfg.envPageId || "me",
+      pageName: dbConn.pageName || "Connected Facebook Page",
+      pageAccessToken: dbConn.pageAccessToken,
+      autoReplyEnabled: dbConn.autoReplyEnabled ?? true,
+    };
+  }
+
+  return {
+    pageId: envCfg.envPageId || "me",
+    pageName: envCfg.envPageId ? `Page ${envCfg.envPageId}` : "",
+    pageAccessToken: envCfg.envPageAccessToken,
+    autoReplyEnabled: dbConn ? dbConn.autoReplyEnabled : true,
+  };
+}
+
+export async function getActiveWhatsAppCredentials(): Promise<{
+  phoneNumberId: string;
+  accessToken: string;
+  autoReplyEnabled: boolean;
+}> {
+  await connectDB().catch(() => {});
+  const dbConn = await SocialConnection.findOne({ platform: "whatsapp" })
+    .lean()
+    .catch(() => null);
+  const envCfg = getWhatsAppConfig();
+
+  return {
+    phoneNumberId: dbConn?.whatsappPhoneNumberId || envCfg.phoneNumberId,
+    accessToken: dbConn?.pageAccessToken || envCfg.accessToken,
+    autoReplyEnabled: dbConn ? dbConn.autoReplyEnabled : true,
+  };
+}
+
+export async function sendFacebookMessengerReply(
+  recipientId: string,
+  text: string,
+  overrideToken?: string,
+  overridePageId?: string
+): Promise<{ ok: boolean; error?: string }> {
+  const creds = await getActiveFacebookCredentials();
+  const token = overrideToken || creds.pageAccessToken;
+  const pageId = overridePageId || creds.pageId || "me";
+
+  if (!token) {
+    return { ok: false, error: "Facebook Page Access Token is not configured." };
+  }
+
+  const chunks = splitLongText(text, 1900);
+  for (const chunk of chunks) {
+    const res = await fetch(
+      `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(
+        pageId
+      )}/messages?access_token=${encodeURIComponent(token)}`,
+      {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          recipient: { id: recipientId },
+          messaging_type: "RESPONSE",
+          message: { text: chunk },
+        }),
+      }
+    );
+
+    if (!res.ok) {
+      const errBody = await res.text();
+      return {
+        ok: false,
+        error: `Meta Messenger API (${res.status}): ${errBody.slice(0, 260)}`,
+      };
+    }
+  }
+
+  return { ok: true };
+}
+
+export async function sendWhatsAppReply(
+  toPhone: string,
+  text: string,
+  overridePhoneNumberId?: string,
+  overrideToken?: string
+): Promise<{ ok: boolean; error?: string }> {
+  const creds = await getActiveWhatsAppCredentials();
+  const phoneNumberId = overridePhoneNumberId || creds.phoneNumberId;
+  const token = overrideToken || creds.accessToken;
+
+  if (!phoneNumberId || !token) {
+    return {
+      ok: false,
+      error: "WhatsApp Phone Number ID or Access Token is not configured.",
+    };
+  }
+
+  const chunks = splitLongText(text, 3800);
+  for (const chunk of chunks) {
+    const res = await fetch(
+      `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(
+        phoneNumberId
+      )}/messages`,
+      {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          Authorization: `Bearer ${token}`,
+        },
+        body: JSON.stringify({
+          messaging_product: "whatsapp",
+          to: toPhone,
+          type: "text",
+          text: { body: chunk },
+        }),
+      }
+    );
+
+    if (!res.ok) {
+      const errBody = await res.text();
+      return {
+        ok: false,
+        error: `WhatsApp Cloud API (${res.status}): ${errBody.slice(0, 260)}`,
+      };
+    }
+  }
+
+  return { ok: true };
+}
+
+export async function subscribeFacebookPageWebhook(
+  pageId: string,
+  pageAccessToken: string
+): Promise<{ ok: boolean; error?: string }> {
+  try {
+    const res = await fetch(
+      `https://graph.facebook.com/${GRAPH_VERSION}/${encodeURIComponent(
+        pageId
+      )}/subscribed_apps?subscribed_fields=messages,messaging_postbacks&access_token=${encodeURIComponent(
+        pageAccessToken
+      )}`,
+      { method: "POST" }
+    );
+    if (!res.ok) {
+      const errBody = await res.text();
+      return {
+        ok: false,
+        error: `Webhook subscribe failed (${res.status}): ${errBody.slice(0, 240)}`,
+      };
+    }
+    return { ok: true };
+  } catch (err) {
+    return {
+      ok: false,
+      error: err instanceof Error ? err.message : "Failed to subscribe webhook",
+    };
+  }
+}
+
+export async function handleSocialIncomingMessage(params: {
+  platform: "facebook" | "whatsapp";
+  senderId: string;
+  text: string;
+  pageId?: string;
+}): Promise<{ ok: boolean; replied: boolean; error?: string }> {
+  const { platform, senderId, text, pageId } = params;
+  const trimmed = text.trim();
+  if (!trimmed || !senderId) {
+    return { ok: true, replied: false };
+  }
+
+  await connectDB();
+
+  // Check if auto-reply is enabled for this channel
+  const creds =
+    platform === "facebook"
+      ? await getActiveFacebookCredentials()
+      : await getActiveWhatsAppCredentials();
+
+  if (!creds.autoReplyEnabled) {
+    return { ok: true, replied: false };
+  }
+
+  const sessionKey = `${platform}:${senderId}`;
+  const session = await SocialSession.findOne({ sessionKey }).lean();
+
+  // Reset stale session after 24 hours of inactivity
+  const isFresh =
+    session?.lastMessageAt &&
+    Date.now() - new Date(session.lastMessageAt).getTime() <
+      24 * 60 * 60 * 1000;
+
+  const prevContext: ChatContext = isFresh ? session?.context || {} : {};
+  const prevHistory: ChatHistoryTurn[] = isFresh
+    ? (session?.history || []).slice(-8)
+    : [];
+
+  const result = await processPatientMessage(
+    trimmed,
+    prevContext,
+    undefined,
+    prevHistory
+  );
+
+  // Append quick reply options subtly as numbered hint on Messenger/WhatsApp
+  const fullReply = result.reply.trim();
+
+  const updatedHistory: ChatHistoryTurn[] = [
+    ...prevHistory,
+    { role: "user" as const, text: trimmed },
+    { role: "assistant" as const, text: fullReply },
+  ].slice(-10);
+
+  await SocialSession.findOneAndUpdate(
+    { sessionKey },
+    {
+      $set: {
+        sessionKey,
+        platform,
+        senderId,
+        context: result.context,
+        history: updatedHistory,
+        lastMessageAt: new Date(),
+      },
+    },
+    { upsert: true }
+  );
+
+  const sendResult =
+    platform === "facebook"
+      ? await sendFacebookMessengerReply(
+          senderId,
+          fullReply,
+          undefined,
+          pageId || undefined
+        )
+      : await sendWhatsAppReply(senderId, fullReply);
+
+  await SocialConnection.findOneAndUpdate(
+    { platform },
+    {
+      $set: {
+        platform,
+        lastWebhookAt: new Date(),
+        lastError: sendResult.ok ? "" : sendResult.error || "Send failed",
+      },
+      ...(sendResult.ok ? { $inc: { messagesReplied: 1 } } : {}),
+    },
+    { upsert: true }
+  );
+
+  return {
+    ok: sendResult.ok,
+    replied: sendResult.ok,
+    error: sendResult.error,
+  };
+}
+
+export function maskSecret(secret: string): string {
+  if (!secret) return "";
+  if (secret.length <= 10) return "••••••";
+  return `${secret.slice(0, 6)}••••${secret.slice(-4)}`;
+}

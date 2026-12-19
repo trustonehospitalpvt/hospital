@@ -11,13 +11,14 @@ import {
   Star,
 } from "lucide-react";
 import type { DoctorDTO } from "@/types/hospil";
-import { getDeptBangla, toBanglaNumber } from "@/lib/bangla";
+import { useLanguage } from "@/components/LanguageProvider";
 
 export default function LandingDoctorShowcase({
   doctors,
 }: {
   doctors: DoctorDTO[];
 }) {
+  const { t, formatNum, deptLabel } = useLanguage();
   const departments = useMemo(() => {
     const unique = Array.from(new Set(doctors.map((d) => d.department)));
     return ["All", ...unique.slice(0, 6)];
@@ -35,7 +36,7 @@ export default function LandingDoctorShowcase({
 
   return (
     <div className="space-y-8">
-      {/* Department Filter Pills (Bangla) */}
+      {/* Department Filter Pills */}
       <div className="flex flex-wrap items-center gap-2">
         {departments.map((dep) => (
           <button
@@ -48,7 +49,7 @@ export default function LandingDoctorShowcase({
                 : "bg-slate-100 text-slate-700 hover:bg-blue-50 hover:text-[#1D6CF6]"
             }`}
           >
-            {getDeptBangla(dep)}
+            {deptLabel(dep)}
           </button>
         ))}
       </div>
@@ -72,11 +73,11 @@ export default function LandingDoctorShowcase({
                 className="object-cover object-top group-hover:scale-105 transition-transform duration-500"
               />
               <span className="absolute top-3 left-3 px-2.5 py-1 rounded-full bg-white/95 text-[11px] font-semibold text-[#1D6CF6] shadow-xs">
-                {getDeptBangla(doc.department)}
+                {deptLabel(doc.department)}
               </span>
               <span className="absolute top-3 right-3 px-2.5 py-1 rounded-full bg-[#0A1D37]/85 text-white text-xs font-semibold inline-flex items-center gap-1">
                 <Star className="w-3 h-3 fill-amber-400 text-amber-400" />
-                {toBanglaNumber(doc.rating.toFixed(1))}
+                {formatNum(doc.rating.toFixed(1))}
               </span>
             </Link>
 
@@ -104,7 +105,7 @@ export default function LandingDoctorShowcase({
                   href={`/doctors/${doc._id}`}
                   className="flex-1 inline-flex items-center justify-center gap-1 py-2.5 px-3 rounded-xl bg-slate-100 hover:bg-[#1E293B] text-[#1E293B] hover:text-white text-xs font-semibold transition-colors"
                 >
-                  <span>বিস্তারিত</span>
+                  <span>{t("বিস্তারিত", "Details")}</span>
                   <ArrowRight className="w-3.5 h-3.5" />
                 </Link>
                 <Link
@@ -112,7 +113,7 @@ export default function LandingDoctorShowcase({
                   className="flex-1 inline-flex items-center justify-center gap-1 py-2.5 px-3 rounded-xl bg-[#1D6CF6] hover:bg-[#1557D6] text-white text-xs font-semibold transition-colors"
                 >
                   <CalendarCheck className="w-3.5 h-3.5" />
-                  <span>বুক করুন</span>
+                  <span>{t("বুক করুন", "Book Now")}</span>
                 </Link>
               </div>
             </div>

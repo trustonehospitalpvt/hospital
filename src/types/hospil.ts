@@ -83,3 +83,62 @@ export interface ContactMessageDTO {
   status: "unread" | "read";
   createdAt?: string;
 }
+
+export interface NoticeDTO {
+  _id: string;
+  textBn: string;
+  textEn: string;
+  link: string;
+  startDate: string;
+  endDate: string;
+  priority: number;
+  active: boolean;
+  createdAt?: string;
+}
+
+export interface HeroSlideDTO {
+  _id: string;
+  eyebrowBn: string;
+  eyebrowEn: string;
+  titleLine1Bn: string;
+  titleLine1En: string;
+  titleLine2Bn: string;
+  titleLine2En: string;
+  subtitleBn: string;
+  subtitleEn: string;
+  visitingHoursBn: string;
+  visitingHoursEn: string;
+  ctaLabelBn: string;
+  ctaLabelEn: string;
+  ctaHref: string;
+  imageUrl: string;
+  imagePublicId?: string;
+  sortOrder: number;
+  active: boolean;
+}
+
+export interface DailyDoctorEntryDTO {
+  doctorId: string;
+  name: string;
+  designation?: string;
+  specialty: string;
+  department: string;
+  chamberStart: string;
+  chamberEnd: string;
+  imageUrl: string;
+  phone: string;
+  sortOrder: number;
+}
+
+export interface DailyDoctorListDTO {
+  _id?: string;
+  date: string;
+  titleBn: string;
+  titleEn: string;
+  styleId: number;
+  footerPhone: string;
+  note: string;
+  entries: DailyDoctorEntryDTO[];
+  published: boolean;
+  updatedAt?: string;
+}

@@ -4,7 +4,18 @@ import { seedDatabase } from "@/lib/seed";
 import Doctor from "@/models/Doctor";
 import Service from "@/models/Service";
 import BlogPost from "@/models/BlogPost";
-import type { BlogPostDTO, DoctorDTO, ServiceDTO } from "@/types/hospil";
+import Notice from "@/models/Notice";
+import HeroSlide from "@/models/HeroSlide";
+import DailyDoctorList from "@/models/DailyDoctorList";
+import { getDhakaTodayIso } from "@/lib/date-utils";
+import type {
+  BlogPostDTO,
+  DailyDoctorListDTO,
+  DoctorDTO,
+  HeroSlideDTO,
+  NoticeDTO,
+  ServiceDTO,
+} from "@/types/hospil";
 
 function serialize<T>(docs: unknown): T {
   return JSON.parse(JSON.stringify(docs)) as T;
@@ -25,20 +36,23 @@ export async function getPublicHomeData(): Promise<{
   doctors: DoctorDTO[];
   services: ServiceDTO[];
   posts: BlogPostDTO[];
+  slides: HeroSlideDTO[];
 }> {
   await connectDB();
-  let [doctors, services, posts] = await Promise.all([
+  let [doctors, services, posts, slides] = await Promise.all([
     Doctor.find({ deleted: { $ne: true } }).lean(),
     Service.find().sort({ featured: -1, createdAt: -1 }).lean(),
     BlogPost.find({ published: true }).sort({ createdAt: -1 }).lean(),
+    HeroSlide.find({ active: true }).sort({ sortOrder: 1, createdAt: 1 }).lean(),
   ]);
 
   if (doctors.length === 0 && services.length === 0) {
     await seedDatabase();
-    [doctors, services, posts] = await Promise.all([
+    [doctors, services, posts, slides] = await Promise.all([
       Doctor.find({ deleted: { $ne: true } }).lean(),
       Service.find().sort({ featured: -1, createdAt: -1 }).lean(),
       BlogPost.find({ published: true }).sort({ createdAt: -1 }).lean(),
+      HeroSlide.find({ active: true }).sort({ sortOrder: 1, createdAt: 1 }).lean(),
     ]);
   }
 
@@ -46,7 +60,37 @@ export async function getPublicHomeData(): Promise<{
     doctors: serialize<DoctorDTO[]>(sortDoctors(doctors)),
     services: serialize<ServiceDTO[]>(services),
     posts: serialize<BlogPostDTO[]>(posts),
+    slides: serialize<HeroSlideDTO[]>(slides),
   };
+}
+
+export async function getActiveNotices(): Promise<NoticeDTO[]> {
+  await connectDB();
+  const today = getDhakaTodayIso();
+  const notices = await Notice.find({
+    active: true,
+    startDate: { $lte: today },
+    endDate: { $gte: today },
+  })
+    .sort({ priority: -1, startDate: -1, createdAt: -1 })
+    .lean();
+  return serialize<NoticeDTO[]>(notices);
+}
+
+export async function getActiveHeroSlides(): Promise<HeroSlideDTO[]> {
+  await connectDB();
+  const slides = await HeroSlide.find({ active: true })
+    .sort({ sortOrder: 1, createdAt: 1 })
+    .lean();
+  return serialize<HeroSlideDTO[]>(slides);
+}
+
+export async function getDailyDoctorListByDate(
+  date: string
+): Promise<DailyDoctorListDTO | null> {
+  await connectDB();
+  const list = await DailyDoctorList.findOne({ date, published: true }).lean();
+  return list ? serialize<DailyDoctorListDTO>(list) : null;
 }
 
 export async function getDoctors(): Promise<DoctorDTO[]> {

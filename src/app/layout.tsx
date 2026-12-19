@@ -1,6 +1,7 @@
 import type { Metadata } from "next";
 import { Plus_Jakarta_Sans, Inter, Hind_Siliguri } from "next/font/google";
 import HospitalChatWidget from "@/components/HospitalChatWidget";
+import { LanguageProvider } from "@/components/LanguageProvider";
 import "./globals.css";
 
 const plusJakarta = Plus_Jakarta_Sans({
@@ -38,8 +39,10 @@ export default function RootLayout({
       className={`${plusJakarta.variable} ${inter.variable} ${hindSiliguri.variable} scroll-smooth antialiased`}
     >
       <body className="min-h-screen bg-white text-slate-900 font-sans selection:bg-teal-100 selection:text-teal-900">
-        {children}
-        <HospitalChatWidget />
+        <LanguageProvider>
+          {children}
+          <HospitalChatWidget />
+        </LanguageProvider>
       </body>
     </html>
   );

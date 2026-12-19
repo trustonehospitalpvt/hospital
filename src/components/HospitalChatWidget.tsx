@@ -4,6 +4,7 @@ import { useEffect, useRef, useState } from "react";
 import { usePathname } from "next/navigation";
 import {
   Bot,
+  Calendar,
   MessageCircle,
   PhoneCall,
   RotateCcw,
@@ -12,6 +13,13 @@ import {
   X,
 } from "lucide-react";
 import type { ChatContext } from "@/lib/chatbot";
+import { useLanguage } from "@/components/LanguageProvider";
+import {
+  formatIsoToDisplayBn,
+  formatIsoToDisplayEn,
+  getDhakaTodayIso,
+  getWeekdayForIso,
+} from "@/lib/date-utils";
 
 interface ChatMessage {
   id: string;
@@ -21,9 +29,7 @@ interface ChatMessage {
   bookingCode?: string;
 }
 
-const INITIAL_MESSAGE: ChatMessage = {
-  id: "welcome",
-  role: "assistant",
+const WELCOME_BN = {
   text: "আসসালামু আলাইকুম! ট্রাস্ট ওয়ান হসপিটাল (প্রা.)-এ আপনাকে স্বাগতম। 🏥\nআপনাকে কীভাবে সহযোগিতা করতে পারি? আজকের বিশেষজ্ঞ চিকিৎসকদের তালিকা, চেম্বারের সময়সূচি, চিকিৎসকের তথ্য অথবা সিরিয়াল সংক্রান্ত তথ্য জানতে চাইলে বলুন।",
   quickReplies: [
     "আজকের ডাক্তার তালিকা",
@@ -33,13 +39,60 @@ const INITIAL_MESSAGE: ChatMessage = {
   ],
 };
 
+const WELCOME_EN = {
+  text: "Assalamu Alaikum! Welcome to Trust One Hospital (Pvt.). 🏥\nHow can I help you today? Ask about today’s specialist doctors, chamber timings, doctor details, or booking an appointment.",
+  quickReplies: [
+    "Today's doctors list",
+    "I want to book a doctor",
+    "Chamber timings",
+    "Hospital address",
+  ],
+};
+
+const INITIAL_MESSAGE: ChatMessage = {
+  id: "welcome",
+  role: "assistant",
+  text: WELCOME_BN.text,
+  quickReplies: WELCOME_BN.quickReplies,
+};
+
+function renderMessageWithLinks(text: string, isUser: boolean) {
+  const parts = text.split(/(https?:\/\/[^\s]+)/g);
+  return parts.map((part, idx) => {
+    if (/^https?:\/\/[^\s]+$/.test(part)) {
+      const isMap = part.includes("google.com/maps") || part.includes("maps.app.goo.gl");
+      return (
+        <a
+          key={`${part}-${idx}`}
+          href={part}
+          target="_blank"
+          rel="noopener noreferrer"
+          className={`underline font-semibold break-all ${
+            isUser
+              ? "text-blue-100 hover:text-white"
+              : "text-[#1D6CF6] hover:text-[#1557D6]"
+          }`}
+        >
+          {isMap ? "📍 Google Maps-এ লোকেশন দেখুন" : part}
+        </a>
+      );
+    }
+    return <span key={idx}>{part}</span>;
+  });
+}
+
 export default function HospitalChatWidget() {
   const pathname = usePathname();
+  const { isBn, t } = useLanguage();
   const [open, setOpen] = useState(false);
   const [messages, setMessages] = useState<ChatMessage[]>([INITIAL_MESSAGE]);
   const [context, setContext] = useState<ChatContext>({});
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
+  const [aiProvider, setAiProvider] = useState<"gemini" | "fallback" | null>(
+    null
+  );
+  const [selectedDate, setSelectedDate] = useState<string>(getDhakaTodayIso);
   const scrollRef = useRef<HTMLDivElement | null>(null);
 
   useEffect(() => {
@@ -53,9 +106,22 @@ export default function HospitalChatWidget() {
     return null;
   }
 
-  async function sendMessage(text: string) {
+  const displayMessages = messages.map((msg) => {
+    if (msg.id === "welcome") {
+      const localized = isBn ? WELCOME_BN : WELCOME_EN;
+      return {
+        ...msg,
+        text: localized.text,
+        quickReplies: localized.quickReplies,
+      };
+    }
+    return msg;
+  });
+
+  async function sendMessage(text: string, dateOverride?: string) {
     const trimmed = text.trim();
     if (!trimmed || sending) return;
+    const effectiveDate = dateOverride || selectedDate;
 
     const userMsg: ChatMessage = {
       id: `u-${Date.now()}`,
@@ -67,12 +133,19 @@ export default function HospitalChatWidget() {
     setSending(true);
 
     try {
+      const historyPayload = messages
+        .filter((m) => m.id !== "welcome")
+        .slice(-8)
+        .map((m) => ({ role: m.role, text: m.text }));
+
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           message: trimmed,
           context,
+          selectedDate: effectiveDate,
+          history: historyPayload,
         }),
       });
       const data = await res.json();
@@ -82,6 +155,9 @@ export default function HospitalChatWidget() {
 
       if (data.context) {
         setContext(data.context);
+      }
+      if (data.aiProvider === "gemini" || data.aiProvider === "fallback") {
+        setAiProvider(data.aiProvider);
       }
 
       const botMsg: ChatMessage = {
@@ -98,8 +174,13 @@ export default function HospitalChatWidget() {
         {
           id: `err-${Date.now()}`,
           role: "assistant",
-          text: "দুঃখিত, এই মুহূর্তে উত্তর দিতে সমস্যা হচ্ছে। জরুরি তথ্য বা সিরিয়ালের জন্য অনুগ্রহ করে 01895-613801 নম্বরে যোগাযোগ করুন।",
-          quickReplies: ["আজকের ডাক্তার তালিকা", "হাসপাতালের ঠিকানা"],
+          text: t(
+            "দুঃখিত, এই মুহূর্তে উত্তর দিতে সমস্যা হচ্ছে। জরুরি তথ্য বা সিরিয়ালের জন্য অনুগ্রহ করে 01895-613801 নম্বরে যোগাযোগ করুন।",
+            "Sorry, I’m having trouble replying right now. For urgent info or serial booking, please call 01895-613801."
+          ),
+          quickReplies: isBn
+            ? ["আজকের ডাক্তার তালিকা", "হাসপাতালের ঠিকানা"]
+            : ["Today's doctors list", "Hospital address"],
         },
       ]);
     } finally {
@@ -111,9 +192,10 @@ export default function HospitalChatWidget() {
     setMessages([INITIAL_MESSAGE]);
     setContext({});
     setInput("");
+    setSelectedDate(getDhakaTodayIso());
   }
 
-  const lastMessage = messages[messages.length - 1];
+  const lastMessage = displayMessages[displayMessages.length - 1];
 
   return (
     <div className="fixed bottom-5 right-5 z-50 flex flex-col items-end">
@@ -128,11 +210,19 @@ export default function HospitalChatWidget() {
                 <span className="w-2.5 h-2.5 rounded-full bg-emerald-400 border-2 border-[#1D6CF6] absolute -bottom-0.5 -right-0.5" />
               </div>
               <div className="min-w-0">
-                <p className="font-bold text-sm leading-tight truncate">
-                  ট্রাস্ট ওয়ান AI সহায়তা
+                <p className="font-bold text-sm leading-tight truncate inline-flex items-center gap-1.5">
+                  <span>{t("ট্রাস্ট ওয়ান AI সহায়তা", "Trust One AI Assistant")}</span>
+                  {aiProvider === "gemini" && (
+                    <span className="px-1.5 py-0.5 rounded-full bg-white/20 text-[9px] font-bold tracking-wide">
+                      Gemini
+                    </span>
+                  )}
                 </p>
                 <p className="text-[11px] text-blue-100 truncate">
-                  অটো-রিপ্লাই ও অনলাইন সিরিয়াল · 01895-613801
+                  {t(
+                    "অটো-রিপ্লাই ও অনলাইন সিরিয়াল · 01895-613801",
+                    "Instant Reply & Online Booking · 01895-613801"
+                  )}
                 </p>
               </div>
             </div>
@@ -140,7 +230,7 @@ export default function HospitalChatWidget() {
               <button
                 type="button"
                 onClick={handleReset}
-                title="নতুন কথোপকথন"
+                title={t("নতুন কথোপকথন", "New conversation")}
                 className="p-1.5 rounded-lg hover:bg-white/15 text-blue-100 hover:text-white transition-colors cursor-pointer"
               >
                 <RotateCcw className="w-4 h-4" />
@@ -148,11 +238,40 @@ export default function HospitalChatWidget() {
               <button
                 type="button"
                 onClick={() => setOpen(false)}
-                title="বন্ধ করুন"
+                title={t("বন্ধ করুন", "Close")}
                 className="p-1.5 rounded-lg hover:bg-white/15 text-blue-100 hover:text-white transition-colors cursor-pointer"
               >
                 <X className="w-4 h-4" />
               </button>
+            </div>
+          </div>
+
+          {/* Built-in Calendar Date Selector (prevents date mismatch!) */}
+          <div className="bg-slate-50 border-b border-slate-200/80 px-3.5 py-2 flex items-center justify-between gap-2 shrink-0">
+            <div className="flex items-center gap-1.5 min-w-0">
+              <Calendar className="w-3.5 h-3.5 text-[#1D6CF6] shrink-0" />
+              <span className="text-[11px] font-bold text-slate-700 truncate">
+                {isBn
+                  ? `${formatIsoToDisplayBn(selectedDate)} (${getWeekdayForIso(selectedDate).bn})`
+                  : `${formatIsoToDisplayEn(selectedDate)} (${getWeekdayForIso(selectedDate).en})`}
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 shrink-0">
+              <input
+                type="date"
+                value={selectedDate}
+                aria-label={t("তারিখ নির্বাচন করুন", "Select date")}
+                onChange={(e) => {
+                  const nextDate = e.target.value;
+                  if (!nextDate) return;
+                  setSelectedDate(nextDate);
+                  const label = isBn
+                    ? `${formatIsoToDisplayBn(nextDate)} তারিখের ডাক্তার তালিকা`
+                    : `${formatIsoToDisplayEn(nextDate)} doctors list`;
+                  void sendMessage(label, nextDate);
+                }}
+                className="text-[11px] font-semibold bg-white border border-slate-200 rounded-lg px-2 py-1 text-slate-800 focus:outline-none focus:ring-1 focus:ring-[#1D6CF6] cursor-pointer"
+              />
             </div>
           </div>
 
@@ -178,7 +297,7 @@ export default function HospitalChatWidget() {
             ref={scrollRef}
             className="flex-1 overflow-y-auto px-4 py-4 space-y-3 bg-[#F7FAFF]"
           >
-            {messages.map((msg) => {
+            {displayMessages.map((msg) => {
               const isUser = msg.role === "user";
               return (
                 <div
@@ -194,11 +313,11 @@ export default function HospitalChatWidget() {
                         : "bg-white text-slate-800 border border-slate-200/70 rounded-bl-sm"
                     }`}
                   >
-                    {msg.text}
+                    {renderMessageWithLinks(msg.text, isUser)}
                   </div>
                   {msg.bookingCode && (
                     <span className="mt-1 px-2.5 py-0.5 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold">
-                      বুকিং কোড: {msg.bookingCode}
+                      {t("বুকিং কোড:", "Booking Code:")} {msg.bookingCode}
                     </span>
                   )}
                 </div>
@@ -247,13 +366,16 @@ export default function HospitalChatWidget() {
               type="text"
               value={input}
               onChange={(e) => setInput(e.target.value)}
-              placeholder="বাংলা, English বা Banglish-এ লিখুন..."
+              placeholder={t(
+                "বাংলা, English বা Banglish-এ লিখুন...",
+                "Type in Bangla, English, or Banglish..."
+              )}
               className="flex-1 px-3.5 py-2.5 rounded-xl bg-slate-50 border border-slate-200 text-sm text-slate-800 focus:outline-none focus:ring-2 focus:ring-[#1D6CF6]"
             />
             <button
               type="submit"
               disabled={sending || !input.trim()}
-              aria-label="বার্তা পাঠান"
+              aria-label={t("বার্তা পাঠান", "Send message")}
               className="w-10 h-10 rounded-xl bg-[#1D6CF6] hover:bg-[#1557D6] disabled:opacity-50 text-white flex items-center justify-center shrink-0 transition-colors cursor-pointer"
             >
               <Send className="w-4 h-4" />
@@ -267,7 +389,7 @@ export default function HospitalChatWidget() {
         type="button"
         onClick={() => setOpen((v) => !v)}
         className="group inline-flex items-center gap-2.5 px-4 py-3 rounded-full bg-[#1D6CF6] hover:bg-[#1557D6] text-white shadow-2xl shadow-blue-600/35 transition-all cursor-pointer"
-        aria-label="AI সহায়তা চ্যাট খুলুন"
+        aria-label={t("AI সহায়তা চ্যাট খুলুন", "Open AI Assistant chat")}
       >
         <span className="relative flex items-center justify-center">
           {open ? (
@@ -280,7 +402,9 @@ export default function HospitalChatWidget() {
           )}
         </span>
         <span className="text-sm font-bold hidden sm:inline">
-          {open ? "চ্যাট বন্ধ করুন" : "AI সহায়তা ও সিরিয়াল"}
+          {open
+            ? t("চ্যাট বন্ধ করুন", "Close Chat")
+            : t("AI সহায়তা ও সিরিয়াল", "AI Help & Booking")}
         </span>
       </button>
     </div>

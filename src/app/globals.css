@@ -23,3 +23,31 @@ h3,
 h4 {
   font-family: var(--font-display), var(--font-bengali), ui-sans-serif, system-ui, sans-serif;
 }
+
+@keyframes trustone-marquee {
+  0% {
+    transform: translateX(0%);
+  }
+  100% {
+    transform: translateX(-50%);
+  }
+}
+
+.notice-marquee-track {
+  display: flex;
+  width: max-content;
+  animation: trustone-marquee 32s linear infinite;
+}
+
+.notice-marquee-wrapper:hover .notice-marquee-track {
+  animation-play-state: paused;
+}
+
+@media print {
+  .no-print {
+    display: none !important;
+  }
+  body {
+    background: #ffffff !important;
+  }
+}

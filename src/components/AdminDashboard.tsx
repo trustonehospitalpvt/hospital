@@ -17,14 +17,23 @@ import {
   Loader2,
   LogOut,
   Mail,
+  Megaphone,
+  MessageCircle,
+  Pencil,
   Plus,
   RefreshCw,
   ShieldCheck,
+  SlidersHorizontal,
   Stethoscope,
   Trash2,
   Users,
+  X,
 } from "lucide-react";
 import CloudinaryUploader from "@/components/CloudinaryUploader";
+import NoticeManager from "@/components/admin/NoticeManager";
+import HeroSliderManager from "@/components/admin/HeroSliderManager";
+import DailyDoctorListManager from "@/components/admin/DailyDoctorListManager";
+import SocialChannelsManager from "@/components/admin/SocialChannelsManager";
 import type {
   AppointmentDTO,
   BlogPostDTO,
@@ -35,6 +44,10 @@ import type {
 
 type TabId =
   | "overview"
+  | "daily-list"
+  | "notices"
+  | "hero-slides"
+  | "social"
   | "doctors"
   | "services"
   | "appointments"
@@ -59,6 +72,57 @@ interface CloudMediaItem {
   createdAt: string;
 }
 
+const DEFAULT_DEPARTMENTS = [
+  "Burn & Plastic Surgery",
+  "Medicine & Chest",
+  "Cardiology",
+  "Neuro-Medicine & Surgery",
+  "Orthopedics",
+  "Gynecology & Obstetrics",
+  "Pediatrics & Neonatology",
+  "Pediatric Surgery",
+  "ENT",
+  "Urology",
+  "Dermatology & Venereology",
+  "General Surgery",
+  "Dental Care",
+  "Diagnostics",
+  "Neurology",
+  "Pediatrics",
+];
+
+const EMPTY_DOC_FORM = {
+  name: "",
+  specialty: "",
+  department: "Cardiology",
+  qualification: "MBBS, MD",
+  experienceYears: 8,
+  consultationFee: 0,
+  rating: 4.9,
+  availability: "প্রতিদিন (শুক্রবার ব্যতীত) · দুপুর ২টা–রাত ৮টা",
+  chamberDays: "",
+  chamberTime: "",
+  scheduleNote: "",
+  phone: "01895-613801",
+  email: "trustonehospitalpvt@gmail.com",
+  credentials: [] as string[],
+  featured: true,
+  bio: "",
+  imageUrl: "",
+  imagePublicId: "",
+};
+
+const EMPTY_SVC_FORM = {
+  title: "",
+  department: "Cardiology",
+  shortDescription: "",
+  description: "",
+  priceRange: "$80 - $300",
+  features: "24/7 Care, Specialist Review, Digital Reports",
+  imageUrl: "",
+  imagePublicId: "",
+};
+
 export default function AdminDashboard({
   initialUser,
 }: {
@@ -70,7 +134,26 @@ export default function AdminDashboard({
   const [authError, setAuthError] = useState("");
   const [authLoading, setAuthLoading] = useState(false);
 
-  const [activeTab, setActiveTab] = useState<TabId>("overview");
+  const [activeTab, setActiveTab] = useState<TabId>(() => {
+    if (typeof window !== "undefined") {
+      const p = new URLSearchParams(window.location.search).get("tab");
+      if (
+        p === "social" ||
+        p === "daily-list" ||
+        p === "notices" ||
+        p === "hero-slides" ||
+        p === "doctors" ||
+        p === "services" ||
+        p === "appointments" ||
+        p === "blog" ||
+        p === "messages" ||
+        p === "media"
+      ) {
+        return p;
+      }
+    }
+    return "overview";
+  });
   const [loadingData, setLoadingData] = useState(false);
   const [seeding, setSeeding] = useState(false);
   const [toast, setToast] = useState("");
@@ -87,29 +170,13 @@ export default function AdminDashboard({
   } | null>(null);
 
   // Forms
-  const [docForm, setDocForm] = useState({
-    name: "",
-    specialty: "",
-    department: "Cardiology",
-    qualification: "MBBS, MD",
-    experienceYears: 8,
-    consultationFee: 100,
-    availability: "Sun - Thu, 9:00 AM - 4:00 PM",
-    bio: "",
-    imageUrl: "",
-    imagePublicId: "",
-  });
+  const [editingDoctorId, setEditingDoctorId] = useState<string | null>(null);
+  const [savingDoctor, setSavingDoctor] = useState(false);
+  const [docForm, setDocForm] = useState(EMPTY_DOC_FORM);
 
-  const [svcForm, setSvcForm] = useState({
-    title: "",
-    department: "Cardiology",
-    shortDescription: "",
-    description: "",
-    priceRange: "$80 - $300",
-    features: "24/7 Care, Specialist Review, Digital Reports",
-    imageUrl: "",
-    imagePublicId: "",
-  });
+  const [editingServiceId, setEditingServiceId] = useState<string | null>(null);
+  const [savingService, setSavingService] = useState(false);
+  const [svcForm, setSvcForm] = useState(EMPTY_SVC_FORM);
 
   const [blogForm, setBlogForm] = useState({
     title: "",
@@ -137,13 +204,13 @@ export default function AdminDashboard({
     setLoadingData(true);
     try {
       const [hRes, dRes, sRes, aRes, bRes, mRes, cRes] = await Promise.all([
-        fetch("/api/health"),
-        fetch("/api/doctors"),
-        fetch("/api/services"),
-        fetch("/api/appointments"),
-        fetch("/api/blog"),
-        fetch("/api/contact"),
-        fetch("/api/upload"),
+        fetch("/api/health", { cache: "no-store" }),
+        fetch("/api/doctors", { cache: "no-store" }),
+        fetch("/api/services", { cache: "no-store" }),
+        fetch("/api/appointments", { cache: "no-store" }),
+        fetch("/api/blog", { cache: "no-store" }),
+        fetch("/api/contact", { cache: "no-store" }),
+        fetch("/api/upload", { cache: "no-store" }),
       ]);
 
       if (hRes.ok) {
@@ -217,76 +284,140 @@ export default function AdminDashboard({
     }
   }
 
-  async function handleCreateDoctor(e: React.FormEvent) {
+  function resetDoctorForm() {
+    setEditingDoctorId(null);
+    setDocForm(EMPTY_DOC_FORM);
+  }
+
+  function startEditDoctor(doc: DoctorDTO) {
+    setEditingDoctorId(doc._id);
+    setDocForm({
+      name: doc.name || "",
+      specialty: doc.specialty || "",
+      department: doc.department || "Cardiology",
+      qualification: doc.qualification || "",
+      experienceYears: doc.experienceYears ?? 0,
+      consultationFee: doc.consultationFee ?? 0,
+      rating: doc.rating ?? 4.9,
+      availability: doc.availability || "",
+      chamberDays: doc.chamberDays || "",
+      chamberTime: doc.chamberTime || "",
+      scheduleNote: doc.scheduleNote || "",
+      phone: doc.phone || "01895-613801",
+      email: doc.email || "trustonehospitalpvt@gmail.com",
+      credentials: doc.credentials || [],
+      featured: doc.featured ?? true,
+      bio: doc.bio || "",
+      imageUrl: doc.imageUrl || "",
+      imagePublicId: doc.imagePublicId || "",
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function handleSaveDoctor(e: React.FormEvent) {
     e.preventDefault();
     if (!docForm.imageUrl) {
       showToast("Please upload a doctor photo to Cloudinary first.");
       return;
     }
-    const res = await fetch("/api/doctors", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(docForm),
-    });
-    if (res.ok) {
-      showToast("Doctor saved to MongoDB!");
-      setDocForm({
-        name: "",
-        specialty: "",
-        department: "Cardiology",
-        qualification: "MBBS, MD",
-        experienceYears: 8,
-        consultationFee: 100,
-        availability: "Sun - Thu, 9:00 AM - 4:00 PM",
-        bio: "",
-        imageUrl: "",
-        imagePublicId: "",
+    setSavingDoctor(true);
+    try {
+      const isEditing = Boolean(editingDoctorId);
+      const url = isEditing
+        ? `/api/doctors/${encodeURIComponent(editingDoctorId!)}`
+        : "/api/doctors";
+      const res = await fetch(url, {
+        method: isEditing ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(docForm),
       });
-      fetchAll();
-    } else {
-      const err = await res.json();
-      showToast(err.error || "Failed to create doctor");
+      if (res.ok) {
+        showToast(
+          isEditing ? "Doctor updated in MongoDB!" : "Doctor saved to MongoDB!"
+        );
+        resetDoctorForm();
+        await fetchAll();
+      } else {
+        const err = await res.json();
+        showToast(
+          err.error ||
+            (isEditing ? "Failed to update doctor" : "Failed to create doctor")
+        );
+      }
+    } finally {
+      setSavingDoctor(false);
     }
   }
 
   async function handleDeleteDoctor(id: string) {
-    await fetch(`/api/doctors/${id}`, { method: "DELETE" });
+    await fetch(`/api/doctors/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (editingDoctorId === id) {
+      resetDoctorForm();
+    }
     showToast("Doctor deleted from MongoDB & Cloudinary.");
     fetchAll();
   }
 
-  async function handleCreateService(e: React.FormEvent) {
+  function resetServiceForm() {
+    setEditingServiceId(null);
+    setSvcForm(EMPTY_SVC_FORM);
+  }
+
+  function startEditService(svc: ServiceDTO) {
+    setEditingServiceId(svc._id);
+    setSvcForm({
+      title: svc.title || "",
+      department: svc.department || "Cardiology",
+      shortDescription: svc.shortDescription || "",
+      description: svc.description || "",
+      priceRange: svc.priceRange || "",
+      features: Array.isArray(svc.features) ? svc.features.join(", ") : "",
+      imageUrl: svc.imageUrl || "",
+      imagePublicId: svc.imagePublicId || "",
+    });
+    window.scrollTo({ top: 0, behavior: "smooth" });
+  }
+
+  async function handleSaveService(e: React.FormEvent) {
     e.preventDefault();
     if (!svcForm.imageUrl) {
       showToast("Please upload a department image to Cloudinary first.");
       return;
     }
-    const res = await fetch("/api/services", {
-      method: "POST",
-      headers: { "Content-Type": "application/json" },
-      body: JSON.stringify(svcForm),
-    });
-    if (res.ok) {
-      showToast("Service saved to MongoDB!");
-      setSvcForm({
-        title: "",
-        department: "Cardiology",
-        shortDescription: "",
-        description: "",
-        priceRange: "$80 - $300",
-        features: "24/7 Care, Specialist Review, Digital Reports",
-        imageUrl: "",
-        imagePublicId: "",
+    setSavingService(true);
+    try {
+      const isEditing = Boolean(editingServiceId);
+      const url = isEditing
+        ? `/api/services/${encodeURIComponent(editingServiceId!)}`
+        : "/api/services";
+      const res = await fetch(url, {
+        method: isEditing ? "PUT" : "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify(svcForm),
       });
-      fetchAll();
-    } else {
-      const err = await res.json();
-      showToast(err.error || "Failed to create service");
+      if (res.ok) {
+        showToast(
+          isEditing ? "Service updated in MongoDB!" : "Service saved to MongoDB!"
+        );
+        resetServiceForm();
+        await fetchAll();
+      } else {
+        const err = await res.json();
+        showToast(
+          err.error ||
+            (isEditing ? "Failed to update service" : "Failed to create service")
+        );
+      }
+    } finally {
+      setSavingService(false);
     }
   }
 
   async function handleDeleteService(id: string) {
-    await fetch(`/api/services/${id}`, { method: "DELETE" });
+    await fetch(`/api/services/${encodeURIComponent(id)}`, { method: "DELETE" });
+    if (editingServiceId === id) {
+      resetServiceForm();
+    }
     showToast("Service deleted.");
     fetchAll();
   }
@@ -442,6 +573,10 @@ export default function AdminDashboard({
 
   const TABS: { id: TabId; label: string; icon: React.ElementType; count?: number }[] = [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
+    { id: "daily-list", label: "Daily Doctor List", icon: CalendarCheck },
+    { id: "notices", label: "Notice Bar", icon: Megaphone },
+    { id: "hero-slides", label: "Hero Slider", icon: SlidersHorizontal },
+    { id: "social", label: "FB & WhatsApp", icon: MessageCircle },
     { id: "doctors", label: "Doctors", icon: Users, count: doctors.length },
     { id: "services", label: "Services", icon: Stethoscope, count: services.length },
     { id: "appointments", label: "Appointments", icon: CalendarCheck, count: appointments.length },
@@ -453,7 +588,7 @@ export default function AdminDashboard({
   return (
     <div className="min-h-screen bg-slate-50 flex flex-col">
       {/* Top Bar */}
-      <header className="bg-[#0A1D37] text-white sticky top-0 z-30 shadow-md">
+      <header className="bg-[#0A1D37] text-white sticky top-0 z-30 shadow-md no-print">
         <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 h-16 flex items-center justify-between gap-4">
           <div className="flex items-center gap-3">
             <Link href="/" className="flex items-center gap-2">
@@ -502,14 +637,14 @@ export default function AdminDashboard({
       </header>
 
       {toast && (
-        <div className="fixed bottom-5 right-5 z-50 bg-[#0A1D37] text-white px-5 py-3 rounded-2xl shadow-xl border border-teal-500/40 text-sm font-medium">
+        <div className="fixed bottom-5 right-5 z-50 bg-[#0A1D37] text-white px-5 py-3 rounded-2xl shadow-xl border border-teal-500/40 text-sm font-medium no-print">
           {toast}
         </div>
       )}
 
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-8 w-full flex-1 space-y-6">
         {/* Tabs */}
-        <div className="flex flex-wrap gap-2 bg-white p-2 rounded-2xl border border-slate-200/80 shadow-xs">
+        <div className="flex flex-wrap gap-2 bg-white p-2 rounded-2xl border border-slate-200/80 shadow-xs no-print">
           {TABS.map((t) => {
             const Icon = t.icon;
             const active = activeTab === t.id;
@@ -537,6 +672,24 @@ export default function AdminDashboard({
             );
           })}
         </div>
+
+        {/* DAILY DOCTOR LIST BUILDER (12 Demo Poster Styles + AI Sync) */}
+        {activeTab === "daily-list" && (
+          <DailyDoctorListManager doctors={doctors} showToast={showToast} />
+        )}
+
+        {/* SLIDING NOTICE BAR */}
+        {activeTab === "notices" && <NoticeManager showToast={showToast} />}
+
+        {/* HERO SLIDER MANAGER */}
+        {activeTab === "hero-slides" && (
+          <HeroSliderManager showToast={showToast} />
+        )}
+
+        {/* FACEBOOK MESSENGER & WHATSAPP AUTO-REPLY */}
+        {activeTab === "social" && (
+          <SocialChannelsManager showToast={showToast} />
+        )}
 
         {/* OVERVIEW */}
         {activeTab === "overview" && (
@@ -604,13 +757,31 @@ export default function AdminDashboard({
         {activeTab === "doctors" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <form
-              onSubmit={handleCreateDoctor}
-              className="lg:col-span-5 bg-white rounded-3xl p-6 border border-slate-100 shadow-xs space-y-4 h-fit"
+              onSubmit={handleSaveDoctor}
+              className={`lg:col-span-5 bg-white rounded-3xl p-6 border shadow-xs space-y-4 h-fit ${
+                editingDoctorId ? "border-teal-400 ring-2 ring-teal-100" : "border-slate-100"
+              }`}
             >
-              <h2 className="font-bold text-base text-[#0A1D37] flex items-center gap-2">
-                <Plus className="w-4 h-4 text-teal-600" />
-                Add Specialist Doctor
-              </h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-bold text-base text-[#0A1D37] flex items-center gap-2">
+                  {editingDoctorId ? (
+                    <Pencil className="w-4 h-4 text-teal-600" />
+                  ) : (
+                    <Plus className="w-4 h-4 text-teal-600" />
+                  )}
+                  {editingDoctorId ? "Edit Specialist Doctor" : "Add Specialist Doctor"}
+                </h2>
+                {editingDoctorId && (
+                  <button
+                    type="button"
+                    onClick={resetDoctorForm}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    Cancel
+                  </button>
+                )}
+              </div>
 
               <CloudinaryUploader
                 folder="hospil/doctors"
@@ -646,18 +817,19 @@ export default function AdminDashboard({
                   }
                   className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white"
                 >
-                  {[
-                    "Cardiology",
-                    "Neurology",
-                    "Orthopedics",
-                    "Pediatrics",
-                    "Dental Care",
-                    "Diagnostics",
-                  ].map((d) => (
-                    <option key={d} value={d}>
-                      {d}
-                    </option>
-                  ))}
+                  {Array.from(
+                    new Set([
+                      ...DEFAULT_DEPARTMENTS,
+                      ...doctors.map((d) => d.department).filter(Boolean),
+                      docForm.department,
+                    ])
+                  )
+                    .filter(Boolean)
+                    .map((d) => (
+                      <option key={d} value={d}>
+                        {d}
+                      </option>
+                    ))}
                 </select>
                 <input
                   required
@@ -682,13 +854,45 @@ export default function AdminDashboard({
                 />
                 <input
                   type="number"
-                  placeholder="Fee ($)"
+                  placeholder="Fee (৳ / $)"
                   value={docForm.consultationFee}
                   onChange={(e) =>
                     setDocForm({
                       ...docForm,
                       consultationFee: Number(e.target.value),
                     })
+                  }
+                  className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                />
+                <input
+                  placeholder="Chamber Days (e.g. প্রতিদিন)"
+                  value={docForm.chamberDays}
+                  onChange={(e) =>
+                    setDocForm({ ...docForm, chamberDays: e.target.value })
+                  }
+                  className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                />
+                <input
+                  placeholder="Chamber Time (e.g. দুপুর ২টা–রাত ৮টা)"
+                  value={docForm.chamberTime}
+                  onChange={(e) =>
+                    setDocForm({ ...docForm, chamberTime: e.target.value })
+                  }
+                  className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                />
+                <input
+                  placeholder="Phone / Hotline"
+                  value={docForm.phone}
+                  onChange={(e) =>
+                    setDocForm({ ...docForm, phone: e.target.value })
+                  }
+                  className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
+                />
+                <input
+                  placeholder="Email"
+                  value={docForm.email}
+                  onChange={(e) =>
+                    setDocForm({ ...docForm, email: e.target.value })
                   }
                   className="px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
                 />
@@ -712,19 +916,36 @@ export default function AdminDashboard({
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
               />
 
-              <button
-                type="submit"
-                className="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold"
-              >
-                Save Doctor to MongoDB
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={savingDoctor}
+                  className="flex-1 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2"
+                >
+                  {savingDoctor && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {editingDoctorId ? "Update Doctor" : "Save Doctor to MongoDB"}
+                </button>
+                {editingDoctorId && (
+                  <button
+                    type="button"
+                    onClick={resetDoctorForm}
+                    className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
             </form>
 
             <div className="lg:col-span-7 space-y-3">
               {doctors.map((doc) => (
                 <div
                   key={doc._id}
-                  className="bg-white rounded-2xl p-4 border border-slate-100 shadow-xs flex items-center gap-4"
+                  className={`bg-white rounded-2xl p-4 border shadow-xs flex items-center gap-4 transition-colors ${
+                    editingDoctorId === doc._id
+                      ? "border-teal-500 bg-teal-50/40"
+                      : "border-slate-100"
+                  }`}
                 >
                   <div className="relative w-16 h-16 rounded-xl overflow-hidden bg-slate-100 shrink-0">
                     <Image
@@ -741,17 +962,28 @@ export default function AdminDashboard({
                       {doc.specialty} · {doc.department}
                     </p>
                     <p className="text-[11px] text-slate-500 truncate">
-                      {doc.qualification} · ${doc.consultationFee}
+                      {doc.qualification} · ৳{doc.consultationFee}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteDoctor(doc._id)}
-                    className="p-2 rounded-lg text-rose-600 hover:bg-rose-50"
-                    title="Delete Doctor"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => startEditDoctor(doc)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-teal-700 bg-teal-50 hover:bg-teal-100 text-xs font-semibold transition-colors"
+                      title="Edit Doctor"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteDoctor(doc._id)}
+                      className="p-2 rounded-lg text-rose-600 hover:bg-rose-50"
+                      title="Delete Doctor"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>
@@ -762,13 +994,31 @@ export default function AdminDashboard({
         {activeTab === "services" && (
           <div className="grid grid-cols-1 lg:grid-cols-12 gap-6">
             <form
-              onSubmit={handleCreateService}
-              className="lg:col-span-5 bg-white rounded-3xl p-6 border border-slate-100 shadow-xs space-y-4 h-fit"
+              onSubmit={handleSaveService}
+              className={`lg:col-span-5 bg-white rounded-3xl p-6 border shadow-xs space-y-4 h-fit ${
+                editingServiceId ? "border-teal-400 ring-2 ring-teal-100" : "border-slate-100"
+              }`}
             >
-              <h2 className="font-bold text-base text-[#0A1D37] flex items-center gap-2">
-                <Plus className="w-4 h-4 text-teal-600" />
-                Add Medical Service
-              </h2>
+              <div className="flex items-center justify-between gap-2">
+                <h2 className="font-bold text-base text-[#0A1D37] flex items-center gap-2">
+                  {editingServiceId ? (
+                    <Pencil className="w-4 h-4 text-teal-600" />
+                  ) : (
+                    <Plus className="w-4 h-4 text-teal-600" />
+                  )}
+                  {editingServiceId ? "Edit Medical Service" : "Add Medical Service"}
+                </h2>
+                {editingServiceId && (
+                  <button
+                    type="button"
+                    onClick={resetServiceForm}
+                    className="inline-flex items-center gap-1 px-2.5 py-1 rounded-lg bg-slate-100 hover:bg-slate-200 text-xs font-semibold text-slate-700"
+                  >
+                    <X className="w-3.5 h-3.5" />
+                    Cancel
+                  </button>
+                )}
+              </div>
 
               <CloudinaryUploader
                 folder="hospil/services"
@@ -832,19 +1082,36 @@ export default function AdminDashboard({
                 }
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm"
               />
-              <button
-                type="submit"
-                className="w-full py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 text-white text-sm font-semibold"
-              >
-                Save Service to MongoDB
-              </button>
+              <div className="flex gap-2">
+                <button
+                  type="submit"
+                  disabled={savingService}
+                  className="flex-1 py-2.5 rounded-xl bg-teal-600 hover:bg-teal-700 disabled:opacity-60 text-white text-sm font-semibold inline-flex items-center justify-center gap-2"
+                >
+                  {savingService && <Loader2 className="w-4 h-4 animate-spin" />}
+                  {editingServiceId ? "Update Service" : "Save Service to MongoDB"}
+                </button>
+                {editingServiceId && (
+                  <button
+                    type="button"
+                    onClick={resetServiceForm}
+                    className="px-4 py-2.5 rounded-xl bg-slate-100 hover:bg-slate-200 text-slate-700 text-sm font-semibold"
+                  >
+                    Cancel
+                  </button>
+                )}
+              </div>
             </form>
 
             <div className="lg:col-span-7 space-y-3">
               {services.map((svc) => (
                 <div
                   key={svc._id}
-                  className="bg-white rounded-2xl p-4 border border-slate-100 shadow-xs flex items-center gap-4"
+                  className={`bg-white rounded-2xl p-4 border shadow-xs flex items-center gap-4 transition-colors ${
+                    editingServiceId === svc._id
+                      ? "border-teal-500 bg-teal-50/40"
+                      : "border-slate-100"
+                  }`}
                 >
                   <div className="relative w-16 h-16 rounded-xl overflow-hidden bg-slate-100 shrink-0">
                     <Image
@@ -864,13 +1131,25 @@ export default function AdminDashboard({
                       {svc.shortDescription}
                     </p>
                   </div>
-                  <button
-                    type="button"
-                    onClick={() => handleDeleteService(svc._id)}
-                    className="p-2 rounded-lg text-rose-600 hover:bg-rose-50"
-                  >
-                    <Trash2 className="w-4 h-4" />
-                  </button>
+                  <div className="flex items-center gap-1 shrink-0">
+                    <button
+                      type="button"
+                      onClick={() => startEditService(svc)}
+                      className="inline-flex items-center gap-1 px-2.5 py-1.5 rounded-lg text-teal-700 bg-teal-50 hover:bg-teal-100 text-xs font-semibold transition-colors"
+                      title="Edit Service"
+                    >
+                      <Pencil className="w-3.5 h-3.5" />
+                      <span>Edit</span>
+                    </button>
+                    <button
+                      type="button"
+                      onClick={() => handleDeleteService(svc._id)}
+                      className="p-2 rounded-lg text-rose-600 hover:bg-rose-50"
+                      title="Delete Service"
+                    >
+                      <Trash2 className="w-4 h-4" />
+                    </button>
+                  </div>
                 </div>
               ))}
             </div>

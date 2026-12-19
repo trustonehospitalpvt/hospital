@@ -12,7 +12,7 @@ import {
   User,
 } from "lucide-react";
 import type { DoctorDTO } from "@/types/hospil";
-import { getDeptBangla } from "@/lib/bangla";
+import { useLanguage } from "@/components/LanguageProvider";
 
 const TIME_SLOTS = [
   "10:00 AM",
@@ -25,18 +25,6 @@ const TIME_SLOTS = [
   "06:30 PM",
   "07:30 PM",
 ];
-
-const TIME_SLOT_BN: Record<string, string> = {
-  "10:00 AM": "সকাল ১০:০০",
-  "11:30 AM": "সকাল ১১:৩০",
-  "01:00 PM": "দুপুর ০১:০০",
-  "02:00 PM": "দুপুর ০২:০০",
-  "03:00 PM": "দুপুর ০৩:০০",
-  "04:00 PM": "বিকাল ০৪:০০",
-  "05:00 PM": "বিকাল ০৫:০০",
-  "06:30 PM": "সন্ধ্যা ০৬:৩০",
-  "07:30 PM": "রাত ০৭:৩০",
-};
 
 const FALLBACK_DEPARTMENTS = [
   "Neuro-Medicine & Surgery",
@@ -68,6 +56,7 @@ export default function AppointmentForm({
   initialDate = "",
   lockedDoctor,
 }: AppointmentFormProps) {
+  const { t, formatNum, deptLabel, timeSlotLabel } = useLanguage();
   const matchedDoctor =
     lockedDoctor || doctors.find((d) => d._id === initialDoctorId);
 
@@ -112,7 +101,7 @@ export default function AppointmentForm({
   } | null>(null);
 
   const filteredDoctors = doctors.filter((d) => d.department === department);
-  const activeDoctors = 10 > 0 ? filteredDoctors : doctors;
+  const activeDoctors = filteredDoctors.length > 0 ? filteredDoctors : doctors;
 
   async function handleSubmit(e: React.FormEvent) {
     e.preventDefault();
@@ -134,7 +123,8 @@ export default function AppointmentForm({
           patientPhone,
           department: selectedDoctor?.department || department,
           doctorId: selectedDoctor?._id || "",
-          doctorName: selectedDoctor?.name || "কর্তব্যরত বিশেষজ্ঞ",
+          doctorName:
+            selectedDoctor?.name || t("কর্তব্যরত বিশেষজ্ঞ", "On-duty Specialist"),
           appointmentDate,
           timeSlot,
           notes,
@@ -142,7 +132,13 @@ export default function AppointmentForm({
       });
       const data = await res.json();
       if (!res.ok) {
-        throw new Error(data.error || "অ্যাপয়েন্টমেন্ট বুক করা সম্ভব হয়নি।");
+        throw new Error(
+          data.error ||
+            t(
+              "অ্যাপয়েন্টমেন্ট বুক করা সম্ভব হয়নি।",
+              "Unable to book appointment."
+            )
+        );
       }
       setConfirmation({
         bookingCode: data.appointment.bookingCode,
@@ -160,7 +156,10 @@ export default function AppointmentForm({
       setError(
         err instanceof Error
           ? err.message
-          : "কিছু একটি সমস্যা হয়েছে, আবার চেষ্টা করুন।"
+          : t(
+              "কিছু একটি সমস্যা হয়েছে, আবার চেষ্টা করুন।",
+              "Something went wrong. Please try again."
+            )
       );
     } finally {
       setSubmitting(false);
@@ -175,13 +174,16 @@ export default function AppointmentForm({
         </div>
         <div>
           <span className="inline-block px-3 py-1 rounded-full bg-blue-50 text-[#1D6CF6] text-xs font-bold mb-2">
-            বুকিং সম্পন্ন হয়েছে
+            {t("বুকিং সম্পন্ন হয়েছে", "Booking Confirmed")}
           </span>
           <h3 className="text-2xl font-bold text-[#1E293B]">
-            আপনার অ্যাপয়েন্টমেন্ট গৃহীত হয়েছে
+            {t(
+              "আপনার অ্যাপয়েন্টমেন্ট গৃহীত হয়েছে",
+              "Your Appointment Has Been Received"
+            )}
           </h3>
           <p className="text-slate-600 text-sm mt-1">
-            আপনার সিরিয়াল / বুকিং কোড:{" "}
+            {t("আপনার সিরিয়াল / বুকিং কোড:", "Your Serial / Booking Code:")}{" "}
             <strong className="text-[#1D6CF6] font-mono">
               {confirmation.bookingCode}
             </strong>
@@ -190,25 +192,27 @@ export default function AppointmentForm({
 
         <div className="bg-slate-50 rounded-2xl p-4 text-sm text-left space-y-2 border border-slate-100">
           <div className="flex justify-between gap-2">
-            <span className="text-slate-500">চিকিৎসক:</span>
+            <span className="text-slate-500">{t("চিকিৎসক:", "Doctor:")}</span>
             <span className="font-semibold text-slate-900 text-right">
               {confirmation.doctorName}
             </span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className="text-slate-500">তারিখ:</span>
+            <span className="text-slate-500">{t("তারিখ:", "Date:")}</span>
             <span className="font-semibold text-slate-900">
               {confirmation.appointmentDate}
             </span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className="text-slate-500">সময়:</span>
+            <span className="text-slate-500">{t("সময়:", "Time:")}</span>
             <span className="font-semibold text-slate-900">
-              {TIME_SLOT_BN[confirmation.timeSlot] || confirmation.timeSlot}
+              {timeSlotLabel(confirmation.timeSlot)}
             </span>
           </div>
           <div className="flex justify-between gap-2">
-            <span className="text-slate-500">মোবাইল নম্বর:</span>
+            <span className="text-slate-500">
+              {t("মোবাইল নম্বর:", "Mobile Number:")}
+            </span>
             <span className="font-semibold text-slate-900">
               {confirmation.patientPhone}
             </span>
@@ -217,21 +221,25 @@ export default function AppointmentForm({
 
         {confirmation.sms && (
           <div
-            className={`rounded-2xl p-4 text-left border space-y-2 ${confirmation.sms.status === "sent"
-              ? "bg-emerald-50 border-emerald-200 text-emerald-950"
-              : confirmation.sms.status === "not_configured"
-                ? "bg-blue-50 border-blue-200 text-blue-950"
-                : "bg-amber-50 border-amber-200 text-amber-950"
-              }`}
+            className={`rounded-2xl p-4 text-left border space-y-2 ${
+              confirmation.sms.status === "sent"
+                ? "bg-emerald-50 border-emerald-200 text-emerald-950"
+                : confirmation.sms.status === "not_configured"
+                  ? "bg-blue-50 border-blue-200 text-blue-950"
+                  : "bg-amber-50 border-amber-200 text-amber-950"
+            }`}
           >
             <div className="flex items-center justify-between gap-2">
               <span className="inline-flex items-center gap-1.5 text-xs font-bold">
                 <MessageSquareText className="w-4 h-4" />
                 {confirmation.sms.status === "sent"
-                  ? "SMS সফলভাবে পাঠানো হয়েছে"
+                  ? t("SMS সফলভাবে পাঠানো হয়েছে", "SMS Sent Successfully")
                   : confirmation.sms.status === "not_configured"
-                    ? "SMS প্রস্তুত (BulkSMSBD কী সেট করুন)"
-                    : "SMS ডেলিভারি বার্তা"}
+                    ? t(
+                        "SMS প্রস্তুত (BulkSMSBD কী সেট করুন)",
+                        "SMS Ready (Configure BulkSMSBD Key)"
+                      )
+                    : t("SMS ডেলিভারি বার্তা", "SMS Delivery Notice")}
               </span>
               <span className="text-[11px] font-mono opacity-80">
                 {confirmation.sms.recipient}
@@ -249,7 +257,7 @@ export default function AppointmentForm({
           onClick={() => setConfirmation(null)}
           className="px-6 py-3 rounded-xl bg-[#1D6CF6] hover:bg-[#1557D6] text-white text-sm font-semibold transition-colors cursor-pointer"
         >
-          নতুন অ্যাপয়েন্টমেন্ট বুক করুন
+          {t("নতুন অ্যাপয়েন্টমেন্ট বুক করুন", "Book Another Appointment")}
         </button>
       </div>
     );
@@ -264,15 +272,18 @@ export default function AppointmentForm({
         <div>
           <h3 className="text-xl font-bold text-[#1E293B]">
             {lockedDoctor
-              ? "এই চিকিৎসকের সিরিয়াল দিন"
-              : "অনলাইন অ্যাপয়েন্টমেন্ট ফর্ম"}
+              ? t("এই চিকিৎসকের সিরিয়াল দিন", "Book With This Doctor")
+              : t("অনলাইন অ্যাপয়েন্টমেন্ট ফর্ম", "Online Appointment Form")}
           </h3>
           <p className="text-xs text-slate-500 mt-0.5">
-            বুক করলেই ডাক্তারের নাম, তারিখ ও সময়সহ সরাসরি SMS চলে যাবে
+            {t(
+              "বুক করলেই ডাক্তারের নাম, তারিখ ও সময়সহ সরাসরি SMS চলে যাবে",
+              "Get an instant SMS with the doctor’s name, date & time slot"
+            )}
           </p>
         </div>
         <span className="px-3 py-1 rounded-full bg-blue-50 text-[#1D6CF6] text-xs font-semibold shrink-0">
-          তাৎক্ষণিক SMS
+          {t("তাৎক্ষণিক SMS", "Instant SMS")}
         </span>
       </div>
 
@@ -307,7 +318,7 @@ export default function AppointmentForm({
       <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-            রোগীর পূর্ণ নাম *
+            {t("রোগীর পূর্ণ নাম *", "Patient Full Name *")}
           </label>
           <div className="relative">
             <User className="w-4 h-4 text-slate-400 absolute left-3.5 top-3.5" />
@@ -316,7 +327,7 @@ export default function AppointmentForm({
               required
               value={patientName}
               onChange={(e) => setPatientName(e.target.value)}
-              placeholder="যেমন: মোঃ রহিম উদ্দিন"
+              placeholder={t("যেমন: মোঃ রহিম উদ্দিন", "e.g., Rahim Uddin")}
               className="w-full pl-10 pr-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#1D6CF6]"
             />
           </div>
@@ -324,7 +335,7 @@ export default function AppointmentForm({
 
         <div>
           <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-            মোবাইল নম্বর (SMS যাবে) *
+            {t("মোবাইল নম্বর (SMS যাবে) *", "Mobile Number (For SMS) *")}
           </label>
           <input
             type="tel"
@@ -338,7 +349,7 @@ export default function AppointmentForm({
 
         <div className={lockedDoctor ? "sm:col-span-2" : ""}>
           <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-            ইমেইল ঠিকানা *
+            {t("ইমেইল ঠিকানা *", "Email Address *")}
           </label>
           <input
             type="email"
@@ -354,7 +365,7 @@ export default function AppointmentForm({
           <>
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                বিভাগ *
+                {t("বিভাগ *", "Department *")}
               </label>
               <select
                 value={department}
@@ -366,7 +377,7 @@ export default function AppointmentForm({
               >
                 {departments.map((dep) => (
                   <option key={dep} value={dep}>
-                    {getDeptBangla(dep)}
+                    {deptLabel(dep)}
                   </option>
                 ))}
               </select>
@@ -374,18 +385,22 @@ export default function AppointmentForm({
 
             <div>
               <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-                বিশেষজ্ঞ চিকিৎসক
+                {t("বিশেষজ্ঞ চিকিৎসক", "Specialist Doctor")}
               </label>
               <select
                 value={doctorId}
                 onChange={(e) => setDoctorId(e.target.value)}
                 className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm bg-white focus:outline-none focus:ring-2 focus:ring-[#1D6CF6]"
               >
-                <option value="">প্রথম উপলব্ধ বিশেষজ্ঞ</option>
+                <option value="">
+                  {t("প্রথম উপলব্ধ বিশেষজ্ঞ", "First Available Specialist")}
+                </option>
                 {activeDoctors.map((doc) => (
                   <option key={doc._id} value={doc._id}>
                     {doc.name}
-                    {doc.consultationFee > 0 ? ` (৳${doc.consultationFee})` : ""}
+                    {doc.consultationFee > 0
+                      ? ` (৳${formatNum(doc.consultationFee)})`
+                      : ""}
                   </option>
                 ))}
               </select>
@@ -395,7 +410,7 @@ export default function AppointmentForm({
 
         <div className={lockedDoctor ? "sm:col-span-2" : ""}>
           <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-            পছন্দসই তারিখ *
+            {t("পছন্দসই তারিখ *", "Preferred Date *")}
           </label>
           <div className="relative">
             <Calendar className="w-4 h-4 text-slate-400 absolute left-3.5 top-3" />
@@ -412,7 +427,7 @@ export default function AppointmentForm({
 
       <div>
         <label className="block text-xs font-semibold text-slate-700 mb-2">
-          সময় নির্বাচন করুন *
+          {t("সময় নির্বাচন করুন *", "Select Time Slot *")}
         </label>
         <div className="grid grid-cols-3 gap-2">
           {TIME_SLOTS.map((slot) => (
@@ -420,13 +435,14 @@ export default function AppointmentForm({
               key={slot}
               type="button"
               onClick={() => setTimeSlot(slot)}
-              className={`py-2 px-2 rounded-lg text-xs font-semibold border transition-all flex items-center justify-center gap-1 cursor-pointer ${timeSlot === slot
-                ? "bg-[#1D6CF6] text-white border-[#1D6CF6] shadow-xs"
-                : "bg-slate-50 text-slate-700 border-slate-200 hover:border-[#1D6CF6]"
-                }`}
+              className={`py-2 px-2 rounded-lg text-xs font-semibold border transition-all flex items-center justify-center gap-1 cursor-pointer ${
+                timeSlot === slot
+                  ? "bg-[#1D6CF6] text-white border-[#1D6CF6] shadow-xs"
+                  : "bg-slate-50 text-slate-700 border-slate-200 hover:border-[#1D6CF6]"
+              }`}
             >
               <Clock className="w-3 h-3 hidden sm:inline" />
-              {TIME_SLOT_BN[slot] || slot}
+              {timeSlotLabel(slot)}
             </button>
           ))}
         </div>
@@ -434,13 +450,16 @@ export default function AppointmentForm({
 
       <div>
         <label className="block text-xs font-semibold text-slate-700 mb-1.5">
-          রোগের বিবরণ বা নোট (ঐচ্ছিক)
+          {t("রোগের বিবরণ বা নোট (ঐচ্ছিক)", "Symptoms or Notes (Optional)")}
         </label>
         <textarea
           rows={3}
           value={notes}
           onChange={(e) => setNotes(e.target.value)}
-          placeholder="আপনার শারীরিক সমস্যা বা পরামর্শের কারণ সংক্ষেপে লিখুন..."
+          placeholder={t(
+            "আপনার শারীরিক সমস্যা বা পরামর্শের কারণ সংক্ষেপে লিখুন...",
+            "Briefly describe your symptoms or reason for consultation..."
+          )}
           className="w-full px-3.5 py-2.5 rounded-xl border border-slate-200 text-sm focus:outline-none focus:ring-2 focus:ring-[#1D6CF6]"
         />
       </div>
@@ -453,8 +472,8 @@ export default function AppointmentForm({
         {submitting && <Loader2 className="w-4 h-4 animate-spin" />}
         <span>
           {submitting
-            ? "বুকিং ও SMS পাঠানো হচ্ছে..."
-            : "অ্যাপয়েন্টমেন্ট নিশ্চিত করুন"}
+            ? t("বুকিং ও SMS পাঠানো হচ্ছে...", "Booking & Sending SMS...")
+            : t("অ্যাপয়েন্টমেন্ট নিশ্চিত করুন", "Confirm Appointment")}
         </span>
       </button>
     </form>

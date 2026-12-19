@@ -27,6 +27,9 @@ export const HOSPITAL_KNOWLEDGE = {
   addressBn: "হাসপাতাল রোড, পুরাতন পাসপোর্ট অফিসের বিপরীতে, মাইজদী, নোয়াখালী।",
   addressEn:
     "Hospital Road, Opposite Old Passport Office, Maijdee, Noakhali, Bangladesh.",
+  googleMapsUrl:
+    "https://www.google.com/maps/search/?api=1&query=Trust+One+Hospital+Hospital+Road+Maijdee+Noakhali",
+  plusCode: "V3CR+WGQ, Noakhali",
   serial: "01895-613801",
   website: "https://trustonehospitalpvt.com/",
 };

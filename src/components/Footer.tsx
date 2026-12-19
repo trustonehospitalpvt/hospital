@@ -1,14 +1,15 @@
+"use client";
+
 import Image from "next/image";
 import Link from "next/link";
-import {
-  Clock,
-  Mail,
-  MapPin,
-  PhoneCall,
-  ShieldCheck,
-} from "lucide-react";
+import { Clock, Mail, MapPin, PhoneCall, ShieldCheck } from "lucide-react";
+import { useLanguage } from "@/components/LanguageProvider";
+import { HOSPITAL_LOCALIZED } from "@/lib/i18n";
 
 export default function Footer() {
+  const { lang, t, formatNum } = useLanguage();
+  const info = HOSPITAL_LOCALIZED[lang];
+
   return (
     <footer className="bg-[#0A1D37] text-slate-300 mt-auto">
       <div className="max-w-7xl mx-auto px-4 sm:px-6 lg:px-8 py-16">
@@ -21,33 +22,44 @@ export default function Footer() {
             >
               <Image
                 src="/logo.png"
-                alt="ট্রাস্ট ওয়ান হসপিটাল (প্রাঃ) — Trust One Hospital Pvt."
+                alt={t(
+                  "ট্রাস্ট ওয়ান হসপিটাল (প্রাঃ) — Trust One Hospital Pvt.",
+                  "Trust One Hospital (Pvt.)"
+                )}
                 width={936}
                 height={156}
                 className="h-9 sm:h-10 w-auto object-contain"
               />
             </Link>
             <p className="text-sm leading-relaxed text-slate-400">
-              মাইজদী, নোয়াখালীর নির্ভরযোগ্য আধুনিক স্বাস্থ্যসেবা কেন্দ্র। ১৮+
-              অভিজ্ঞ বিশেষজ্ঞ চিকিৎসক, আধুনিক ডায়াগনস্টিক ও তাৎক্ষণিক SMS
-              অ্যাপয়েন্টমেন্ট সুবিধা।
+              {t(
+                "মাইজদী, নোয়াখালীর নির্ভরযোগ্য আধুনিক স্বাস্থ্যসেবা কেন্দ্র। অভিজ্ঞ বিশেষজ্ঞ চিকিৎসক, আধুনিক ডায়াগনস্টিক ও তাৎক্ষণিক SMS অ্যাপয়েন্টমেন্ট সুবিধা।",
+                "A trusted modern healthcare center in Maizdee, Noakhali — featuring 18+ specialist doctors, modern diagnostics, and instant SMS appointment confirmation."
+              )}
             </p>
             <div className="inline-flex items-center gap-2 px-3 py-1.5 rounded-full bg-white/5 border border-white/10 text-xs text-blue-300">
               <ShieldCheck className="w-4 h-4" />
-              <span>২৪/৭ জরুরি সেবা ও অনলাইন বুকিং</span>
+              <span>
+                {t(
+                  "২৪/৭ জরুরি সেবা ও অনলাইন বুকিং",
+                  "24/7 Emergency Care & Online Booking"
+                )}
+              </span>
             </div>
           </div>
 
           {/* Quick Links */}
           <div>
-            <h3 className="text-white font-semibold mb-4">দ্রুত লিংক</h3>
+            <h3 className="text-white font-semibold mb-4">
+              {t("দ্রুত লিংক", "Quick Links")}
+            </h3>
             <ul className="space-y-2.5 text-sm">
               <li>
                 <Link
                   href="/#about"
                   className="hover:text-blue-400 transition-colors"
                 >
-                  আমাদের সম্পর্কে
+                  {t("আমাদের সম্পর্কে", "About Us")}
                 </Link>
               </li>
               <li>
@@ -55,7 +67,7 @@ export default function Footer() {
                   href="/services"
                   className="hover:text-blue-400 transition-colors"
                 >
-                  চিকিৎসা সেবাসমূহ
+                  {t("চিকিৎসা সেবাসমূহ", "Medical Services")}
                 </Link>
               </li>
               <li>
@@ -63,7 +75,7 @@ export default function Footer() {
                   href="/doctors"
                   className="hover:text-blue-400 transition-colors"
                 >
-                  বিশেষজ্ঞ চিকিৎসকবৃন্দ
+                  {t("বিশেষজ্ঞ চিকিৎসকবৃন্দ", "Specialist Doctors")}
                 </Link>
               </li>
               <li>
@@ -71,7 +83,7 @@ export default function Footer() {
                   href="/appointment"
                   className="hover:text-blue-400 transition-colors"
                 >
-                  অ্যাপয়েন্টমেন্ট বুক করুন
+                  {t("অ্যাপয়েন্টমেন্ট বুক করুন", "Book Appointment")}
                 </Link>
               </li>
               <li>
@@ -79,43 +91,79 @@ export default function Footer() {
                   href="/blog"
                   className="hover:text-blue-400 transition-colors"
                 >
-                  স্বাস্থ্য ব্লগ
+                  {t("স্বাস্থ্য ব্লগ", "Health Blog")}
                 </Link>
               </li>
               <li>
                 <Link
-                  href="/admin"
+                  href="/terms"
                   className="hover:text-blue-400 transition-colors"
                 >
-                  অ্যাডমিন পোর্টাল
+                  {t("শর্তাবলী (Terms)", "Terms & Conditions")}
                 </Link>
               </li>
+              <li>
+                <Link
+                  href="/rules"
+                  className="hover:text-blue-400 transition-colors"
+                >
+                  {t("নিয়মাবলী (Rules)", "Rules & Regulations")}
+                </Link>
+              </li>
+
             </ul>
           </div>
 
           {/* Departments */}
           <div>
-            <h3 className="text-white font-semibold mb-4">প্রধান বিভাগসমূহ</h3>
+            <h3 className="text-white font-semibold mb-4">
+              {t("প্রধান বিভাগসমূহ", "Key Departments")}
+            </h3>
             <ul className="space-y-2.5 text-sm text-slate-400">
-              <li>মেডিসিন ও হৃদরোগ বিভাগ</li>
-              <li>নিউরো-মেডিসিন ও সার্জারি</li>
-              <li>নবজাতক, শিশু ও শিশু সার্জারি</li>
-              <li>গাইনী, বন্ধ্যাত্ব ও স্ত্রীরোগ</li>
-              <li>অর্থোপেডিক্স, ইউরোলজি ও ইএনটি</li>
-              <li>বার্ন, প্লাস্টিক ও চর্মরোগ বিভাগ</li>
+              <li>{t("মেডিসিন ও হৃদরোগ বিভাগ", "Medicine & Cardiology")}</li>
+              <li>
+                {t("নিউরো-মেডিসিন ও সার্জারি", "Neuro-Medicine & Surgery")}
+              </li>
+              <li>
+                {t(
+                  "নবজাতক, শিশু ও শিশু সার্জারি",
+                  "Pediatrics, Neonatology & Surgery"
+                )}
+              </li>
+              <li>
+                {t("গাইনী, বন্ধ্যাত্ব ও স্ত্রীরোগ", "Gynecology & Obstetrics")}
+              </li>
+              <li>
+                {t(
+                  "অর্থোপেডিক্স, ইউরোলজি ও ইএনটি",
+                  "Orthopedics, Urology & ENT"
+                )}
+              </li>
+              <li>
+                {t(
+                  "বার্ন, প্লাস্টিক ও চর্মরোগ বিভাগ",
+                  "Burn, Plastic Surgery & Dermatology"
+                )}
+              </li>
             </ul>
           </div>
 
           {/* Contact */}
           <div>
-            <h3 className="text-white font-semibold mb-4">জরুরি ও যোগাযোগ</h3>
+            <h3 className="text-white font-semibold mb-4">
+              {t("জরুরি ও যোগাযোগ", "Emergency & Contact")}
+            </h3>
             <ul className="space-y-3 text-sm">
               <li className="flex items-start gap-2.5">
                 <MapPin className="w-4 h-4 text-blue-400 shrink-0 mt-0.5" />
-                <span>
-                  হাসপাতাল রোড, (পুরাতন পাসপোর্ট অফিসের বিপরীত পাশে), মাইজদী,
-                  নোয়াখালী।
-                </span>
+                <a
+                  href={info.googleMapsUrl}
+                  target="_blank"
+                  rel="noopener noreferrer"
+                  className="hover:text-white transition-colors underline-offset-2 hover:underline"
+                >
+                  {info.address}
+                </a>
               </li>
               <li className="flex items-center gap-2.5">
                 <PhoneCall className="w-4 h-4 text-blue-400 shrink-0" />
@@ -123,16 +171,17 @@ export default function Footer() {
                   href="tel:01895613801"
                   className="hover:text-white transition-colors"
                 >
-                  01895-613801 (অ্যাপয়েন্টমেন্ট ও হটলাইন)
+                  {info.hotline}{" "}
+                  {t("(অ্যাপয়েন্টমেন্ট ও হটলাইন)", "(Appointment & Hotline)")}
                 </a>
               </li>
               <li className="flex items-center gap-2.5">
                 <Mail className="w-4 h-4 text-blue-400 shrink-0" />
-                <span>info@trustonehospitalpvt.com</span>
+                <span>{info.footerEmail}</span>
               </li>
               <li className="flex items-center gap-2.5">
                 <Clock className="w-4 h-4 text-blue-400 shrink-0" />
-                <span>শনি - বৃহস্পতিবার: সকাল ০৮:০০ – রাত ১০:০০</span>
+                <span>{info.hours}</span>
               </li>
             </ul>
           </div>
@@ -140,11 +189,14 @@ export default function Footer() {
 
         <div className="border-t border-white/10 mt-12 pt-6 flex flex-col sm:flex-row items-center justify-between gap-4 text-xs text-slate-400">
           <p>
-            © {new Date().getFullYear()} ট্রাস্ট ওয়ান হাসপাতাল (প্রাঃ), মাইজদী,
-            নোয়াখালী। সর্বস্বত্ব সংরক্ষিত।
+            © {formatNum(new Date().getFullYear())} {info.name},{" "}
+            {info.shortLocation}
+            {t("। সর্বস্বত্ব সংরক্ষিত।", ". All rights reserved.")}
           </p>
           <p className="flex flex-wrap items-center gap-2">
-            <span>ওয়েবসাইট: trustonehospitalpvt.com</span>
+            <span>
+              {t("ওয়েবসাইট:", "Website:")} {info.website}
+            </span>
             <span>·</span>
             <span>
               Developed by{" "}

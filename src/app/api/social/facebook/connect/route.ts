@@ -29,7 +29,7 @@ export async function GET(req: NextRequest) {
   authUrl.searchParams.set("state", state);
   authUrl.searchParams.set(
     "scope",
-    "pages_show_list,pages_messaging,pages_manage_metadata"
+    "pages_show_list,pages_messaging,pages_manage_metadata,business_management"
   );
   authUrl.searchParams.set("response_type", "code");
 

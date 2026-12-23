@@ -34,10 +34,15 @@ export async function GET(req: NextRequest) {
   const origin =
     process.env.CLIENT_URL?.trim().replace(/\/+$/, "") || req.nextUrl.origin;
 
-  const fbHasDbToken = Boolean(fbDoc?.active && fbDoc.pageAccessToken);
-  const fbHasEnvToken = Boolean(fbEnv.envPageAccessToken);
-  const waHasDbToken = Boolean(waDoc?.active && waDoc.pageAccessToken);
-  const waHasEnvToken = Boolean(waEnv.accessToken && waEnv.phoneNumberId);
+  const isReal = (v: string) =>
+    Boolean(v) &&
+    !/^(your_|optional_|change_this_)/i.test(v);
+
+  const fbHasDbToken = Boolean(fbDoc?.active && isReal(fbDoc.pageAccessToken));
+  const fbHasEnvToken = isReal(fbEnv.envPageAccessToken);
+  const waHasDbToken = Boolean(waDoc?.active && isReal(waDoc.pageAccessToken));
+  const waHasEnvToken =
+    isReal(waEnv.accessToken) && isReal(waEnv.phoneNumberId);
 
   return NextResponse.json(
     {

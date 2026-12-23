@@ -8,6 +8,7 @@ import {
   getMetaWebhookVerifyToken,
   getWhatsAppConfig,
   maskSecret,
+  resolvePublicOrigin,
   subscribeFacebookPageWebhook,
 } from "@/lib/social-messaging";
 
@@ -31,8 +32,7 @@ export async function GET(req: NextRequest) {
   const waEnv = getWhatsAppConfig();
   const verifyToken = getMetaWebhookVerifyToken();
 
-  const origin =
-    process.env.CLIENT_URL?.trim().replace(/\/+$/, "") || req.nextUrl.origin;
+  const origin = resolvePublicOrigin(req);
 
   const isReal = (v: string) =>
     Boolean(v) &&

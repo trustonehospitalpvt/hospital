@@ -4,6 +4,7 @@ import { connectDB } from "@/lib/mongodb";
 import SocialConnection from "@/models/SocialConnection";
 import {
   getFacebookAppConfig,
+  resolvePublicOrigin,
   subscribeFacebookPageWebhook,
 } from "@/lib/social-messaging";
 
@@ -11,8 +12,7 @@ export const dynamic = "force-dynamic";
 
 export async function GET(req: NextRequest) {
   const user = await getSessionUser();
-  const origin =
-    process.env.CLIENT_URL?.trim().replace(/\/+$/, "") || req.nextUrl.origin;
+  const origin = resolvePublicOrigin(req);
   const backUrl = (status: string, detail?: string) => {
     const u = new URL("/admin", origin);
     u.searchParams.set("tab", "social");

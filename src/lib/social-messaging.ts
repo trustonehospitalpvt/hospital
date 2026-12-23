@@ -19,6 +19,38 @@ export function getMetaWebhookVerifyToken(): string {
   );
 }
 
+/**
+ * Resolves the real public origin of the running Next.js app.
+ * Prevents a leftover CLIENT_URL=http://localhost:3000 on Vercel from
+ * overriding https://hospital-tan-seven.vercel.app.
+ */
+export function resolvePublicOrigin(req: {
+  headers: Headers;
+  nextUrl: { origin: string };
+}): string {
+  const fwdHost = req.headers.get("x-forwarded-host")?.split(",")[0]?.trim();
+  const host = fwdHost || req.headers.get("host")?.split(",")[0]?.trim() || "";
+  const fwdProto = req.headers.get("x-forwarded-proto")?.split(",")[0]?.trim();
+  const isReqLocal =
+    !host || /^(localhost|127\.0\.0\.1)(:\d+)?$/i.test(host);
+
+  const reqOrigin = host
+    ? `${fwdProto || (isReqLocal ? "http" : "https")}://${host}`
+    : req.nextUrl.origin;
+
+  const envUrl = stripQuotes(process.env.CLIENT_URL).replace(/\/+$/, "");
+  const isEnvLocal = /^https?:\/\/(localhost|127\.0\.0\.1)(:\d+)?$/i.test(
+    envUrl
+  );
+
+  // On production (non-localhost request), never fall back to a localhost CLIENT_URL
+  if (!isReqLocal) {
+    return envUrl && !isEnvLocal ? envUrl : reqOrigin;
+  }
+
+  return envUrl || reqOrigin;
+}
+
 export function getFacebookAppConfig() {
   return {
     appId: stripQuotes(process.env.FACEBOOK_APP_ID),

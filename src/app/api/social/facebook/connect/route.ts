@@ -1,7 +1,10 @@
 import crypto from "crypto";
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
-import { getFacebookAppConfig } from "@/lib/social-messaging";
+import {
+  getFacebookAppConfig,
+  resolvePublicOrigin,
+} from "@/lib/social-messaging";
 
 export const dynamic = "force-dynamic";
 
@@ -18,8 +21,7 @@ export async function GET(req: NextRequest) {
     );
   }
 
-  const origin =
-    process.env.CLIENT_URL?.trim().replace(/\/+$/, "") || req.nextUrl.origin;
+  const origin = resolvePublicOrigin(req);
   const redirectUri = `${origin}/api/social/facebook/callback`;
   const state = crypto.randomBytes(24).toString("hex");
 

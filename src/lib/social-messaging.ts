@@ -409,7 +409,7 @@ export async function handleSocialIncomingMessage(params: {
 
   const filter =
     platform === "facebook" && resolvedPageId
-      ? { platform: "facebook", pageId: resolvedPageId }
+      ? { platform: "facebook" as const, pageId: resolvedPageId }
       : { platform };
 
   await SocialConnection.findOneAndUpdate(

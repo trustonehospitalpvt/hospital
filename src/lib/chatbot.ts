@@ -124,14 +124,28 @@ function extractRequestedDate(
     };
   }
 
-  // Tomorrow / আগামীকাল / কালকে
-  if (/(আগামীকাল|আগামিকাল|কালকের|কালকে|tomorrow|agamil?kal|kalker?)/i.test(message)) {
+  // Day after tomorrow / পরশু / porshu
+  if (/(পরশুদিন|পরশু|দিন পর|day after tomorrow|\bporshu(?:din)?\b)/i.test(message)) {
+    return { isoDate: addDaysIso(todayIso, 2), explicit: true };
+  }
+
+  // Yesterday / গতকাল / gotokal
+  if (/(গত\s*কাল|yesterday|\bgoto\s*kal\b)/i.test(message)) {
+    return { isoDate: addDaysIso(todayIso, -1), explicit: true };
+  }
+
+  // Tomorrow / আগামীকাল / আগামী কাল / কালকে / agami kal / kal / tmrw
+  if (
+    /(আগাম[ীি]\s*কাল(?:ের)?|কালকের|কালকে|পরের\s*দিন|(?<![^\s,])কাল(?![^\s,।?!])|\btomorrow\b|\btmrw\b|\bnext\s*day\b|\ba?gam[ie]+\s*k[ae]+l(?:er|ke)?\b|\bkal\s*ke(?:r)?\b|\bkalker?\b|\bporer\s*din\b|\bkal\b)/i.test(
+      message
+    )
+  ) {
     return { isoDate: addDaysIso(todayIso, 1), explicit: true };
   }
 
-  // Yesterday / গতকাল
-  if (/(গতকাল|yesterday|gotokal)/i.test(message)) {
-    return { isoDate: addDaysIso(todayIso, -1), explicit: true };
+  // Explicit Today / আজকে / ajker
+  if (/(আজকের|আজকে|(?<![^\s,])আজ(?![^\s,।?!])|\btoday\b|\bajker?\b|\baaj(?:ke|ker)?\b)/i.test(message)) {
+    return { isoDate: todayIso, explicit: false };
   }
 
   return { isoDate: todayIso, explicit: false };
@@ -190,8 +204,8 @@ function extractPatientName(text: string, phone: string | null, age: string | nu
 function isEnglishQuery(text: string): boolean {
   const hasBangla = /[\u0980-\u09FF]/.test(text);
   if (hasBangla) return false;
-  const englishSignals = /\b(which|what|who|when|where|how|doctor|doctors|available|today|appointment|book|address|location|phone|number|schedule|timing|emergency|thank|thanks|hello|hi)\b/i;
-  const banglishSignals = /\b(ajke|kon|bosben|kothay|thikana|serial|kivabe|nibo|bacha|shishu|daktar|kakhon|kokhon|dhonnobad|valo)\b/i;
+  const englishSignals = /\b(which|what|who|when|where|how|doctor|doctors|available|today|tomorrow|appointment|book|address|location|phone|number|schedule|timing|emergency|thank|thanks|hello|hi|list)\b/i;
+  const banglishSignals = /\b(aj|aaj|ajke|ajker|aajke|aajker|agami|agamikal|kal|kalke|kalker|porshu|gotokal|kon|ke|bosben|bosbe|thakben|thakbe|kothay|thikana|serial|kivabe|nibo|daw|dao|din|deben|bacha|baccha|shishu|sontan|daktar|kakhon|kokhon|dhonnobad|valo|amar|apnar|betha|bytha|sordi|kashi|jor)\b/i;
   return englishSignals.test(text) && !banglishSignals.test(text);
 }
 
@@ -677,7 +691,7 @@ export async function processPatientMessage(
       ? message
         .replace(/[০-৯0-9]{4}[/-][০-৯0-9]{1,2}[/-][০-৯0-9]{1,2}/g, " ")
         .replace(/[০-৯0-9]{1,2}[/-][০-৯0-9]{1,2}[/-][০-৯0-9]{4}/g, " ")
-        .replace(/(আগামীকাল|আগামিকাল|কালকের|কালকে|tomorrow|agamil?kal|kalker?)/gi, " ")
+        .replace(/(আগাম[ীি]\s*কাল(?:ের)?|পরশু(?:দিন)?|গত\s*কাল|কালকের|কালকে|\btomorrow\b|\btmrw\b|\byesterday\b|\ba?gam[ie]+\s*k[ae]+l(?:er|ke)?\b|\bkalker?\b|\bkal\b|\bporshu(?:din)?\b|\bgoto\s*kal\b)/gi, " ")
       : message;
 
     const foundPhone = extractPhone(cleanedForParse);

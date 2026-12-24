@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
-import SocialConnection from "@/models/SocialConnection";
+import SocialConnection, {
+  ensureSocialMultiPageIndex,
+} from "@/models/SocialConnection";
 import SocialSession from "@/models/SocialSession";
 import {
   getFacebookAppConfig,
@@ -14,6 +16,9 @@ import {
 
 export const dynamic = "force-dynamic";
 
+const isReal = (v: string) =>
+  Boolean(v) && !/^(your_|optional_|change_this_)/i.test(v);
+
 export async function GET(req: NextRequest) {
   const user = await getSessionUser();
   if (!user) {
@@ -21,25 +26,70 @@ export async function GET(req: NextRequest) {
   }
 
   await connectDB();
-  const [fbDoc, waDoc, fbSessions, waSessions] = await Promise.all([
-    SocialConnection.findOne({ platform: "facebook" }).lean(),
+  await ensureSocialMultiPageIndex();
+
+  const [fbDocs, waDoc, allFbSessions, waSessions] = await Promise.all([
+    SocialConnection.find({ platform: "facebook" })
+      .sort({ connectedAt: -1, createdAt: -1 })
+      .lean(),
     SocialConnection.findOne({ platform: "whatsapp" }).lean(),
-    SocialSession.countDocuments({ platform: "facebook" }),
+    SocialSession.find({ platform: "facebook" }).select("sessionKey").lean(),
     SocialSession.countDocuments({ platform: "whatsapp" }),
   ]);
 
   const fbEnv = getFacebookAppConfig();
   const waEnv = getWhatsAppConfig();
   const verifyToken = getMetaWebhookVerifyToken();
-
   const origin = resolvePublicOrigin(req);
 
-  const isReal = (v: string) =>
-    Boolean(v) &&
-    !/^(your_|optional_|change_this_)/i.test(v);
+  const sessionCountByPage = new Map<string, number>();
+  for (const s of allFbSessions) {
+    const parts = s.sessionKey.split(":");
+    const keyPageId = parts.length >= 3 ? parts[1] : "";
+    sessionCountByPage.set(
+      keyPageId,
+      (sessionCountByPage.get(keyPageId) || 0) + 1
+    );
+  }
 
-  const fbHasDbToken = Boolean(fbDoc?.active && isReal(fbDoc.pageAccessToken));
-  const fbHasEnvToken = isReal(fbEnv.envPageAccessToken);
+  const facebookPages = fbDocs.map((doc) => ({
+    pageId: doc.pageId || "",
+    pageName: doc.pageName || `Page ${doc.pageId || "Unknown"}`,
+    connected: Boolean(doc.active && isReal(doc.pageAccessToken)),
+    source: isReal(doc.pageAccessToken) ? ("oauth" as const) : ("env" as const),
+    tokenHint: maskSecret(doc.pageAccessToken),
+    webhookSubscribed: Boolean(doc.webhookSubscribed),
+    autoReplyEnabled: doc.autoReplyEnabled ?? true,
+    messagesReplied: doc.messagesReplied || 0,
+    activeSessions: sessionCountByPage.get(doc.pageId || "") || 0,
+    lastWebhookAt: doc.lastWebhookAt || null,
+    lastError: doc.lastError || "",
+    connectedAt: doc.connectedAt || null,
+  }));
+
+  // Include ENV page if not already in MongoDB list
+  if (
+    isReal(fbEnv.envPageAccessToken) &&
+    isReal(fbEnv.envPageId) &&
+    !facebookPages.some((p) => p.pageId === fbEnv.envPageId)
+  ) {
+    facebookPages.push({
+      pageId: fbEnv.envPageId,
+      pageName: `Page ${fbEnv.envPageId}`,
+      connected: true,
+      source: "env",
+      tokenHint: maskSecret(fbEnv.envPageAccessToken),
+      webhookSubscribed: true,
+      autoReplyEnabled: true,
+      messagesReplied: 0,
+      activeSessions: sessionCountByPage.get(fbEnv.envPageId) || 0,
+      lastWebhookAt: null,
+      lastError: "",
+      connectedAt: null,
+    });
+  }
+
+  const primaryFb = facebookPages[0];
   const waHasDbToken = Boolean(waDoc?.active && isReal(waDoc.pageAccessToken));
   const waHasEnvToken =
     isReal(waEnv.accessToken) && isReal(waEnv.phoneNumberId);
@@ -50,32 +100,36 @@ export async function GET(req: NextRequest) {
       origin,
       webhookVerifyConfigured: Boolean(verifyToken),
       webhookVerifyHint: maskSecret(verifyToken),
+      facebookPages,
       facebook: {
         oauthConfigured: Boolean(fbEnv.appId && fbEnv.appSecret),
-        connected: fbHasDbToken || fbHasEnvToken,
-        source: fbHasDbToken ? "oauth" : fbHasEnvToken ? "env" : "none",
-        pageId: fbDoc?.pageId || fbEnv.envPageId || "",
-        pageName:
-          fbDoc?.pageName ||
-          (fbEnv.envPageId ? `Page ${fbEnv.envPageId}` : ""),
-        tokenHint: maskSecret(
-          fbDoc?.pageAccessToken || fbEnv.envPageAccessToken
+        connected: facebookPages.some((p) => p.connected),
+        source: primaryFb?.source || "none",
+        pageId: primaryFb?.pageId || "",
+        pageName: primaryFb?.pageName || "",
+        tokenHint: primaryFb?.tokenHint || "",
+        webhookSubscribed: Boolean(primaryFb?.webhookSubscribed),
+        autoReplyEnabled: primaryFb ? primaryFb.autoReplyEnabled : true,
+        messagesReplied: facebookPages.reduce(
+          (acc, p) => acc + p.messagesReplied,
+          0
         ),
-        webhookSubscribed: Boolean(fbDoc?.webhookSubscribed),
-        autoReplyEnabled: fbDoc ? fbDoc.autoReplyEnabled : true,
-        messagesReplied: fbDoc?.messagesReplied || 0,
-        activeSessions: fbSessions,
-        lastWebhookAt: fbDoc?.lastWebhookAt || null,
-        lastError: fbDoc?.lastError || "",
-        connectedAt: fbDoc?.connectedAt || null,
+        activeSessions: allFbSessions.length,
+        lastWebhookAt: primaryFb?.lastWebhookAt || null,
+        lastError: primaryFb?.lastError || "",
+        connectedAt: primaryFb?.connectedAt || null,
         webhookUrl: `${origin}/api/webhooks/facebook`,
       },
       whatsapp: {
         connected: waHasDbToken || waHasEnvToken,
         source: waHasDbToken ? "dashboard" : waHasEnvToken ? "env" : "none",
         phoneNumberId:
-          waDoc?.whatsappPhoneNumberId || waEnv.phoneNumberId || "",
-        tokenHint: maskSecret(waDoc?.pageAccessToken || waEnv.accessToken),
+          waDoc?.whatsappPhoneNumberId ||
+          (isReal(waEnv.phoneNumberId) ? waEnv.phoneNumberId : ""),
+        tokenHint: maskSecret(
+          waDoc?.pageAccessToken ||
+            (isReal(waEnv.accessToken) ? waEnv.accessToken : "")
+        ),
         autoReplyEnabled: waDoc ? waDoc.autoReplyEnabled : true,
         messagesReplied: waDoc?.messagesReplied || 0,
         activeSessions: waSessions,
@@ -95,6 +149,8 @@ export async function PUT(req: NextRequest) {
   }
 
   await connectDB();
+  await ensureSocialMultiPageIndex();
+
   const body = await req.json();
   const platform = body.platform === "whatsapp" ? "whatsapp" : "facebook";
 
@@ -107,24 +163,48 @@ export async function PUT(req: NextRequest) {
   let lastError: string | undefined;
 
   if (platform === "facebook") {
-    if (typeof body.pageId === "string" && body.pageId.trim()) {
-      update.pageId = body.pageId.trim();
+    const targetPageId =
+      typeof body.pageId === "string" ? body.pageId.trim() : "";
+
+    if (!targetPageId) {
+      return NextResponse.json(
+        { error: "Facebook Page ID is required." },
+        { status: 400 }
+      );
     }
+
+    update.pageId = targetPageId;
     if (typeof body.pageName === "string" && body.pageName.trim()) {
       update.pageName = body.pageName.trim();
     }
-    if (typeof body.pageAccessToken === "string" && body.pageAccessToken.trim()) {
+
+    if (
+      typeof body.pageAccessToken === "string" &&
+      body.pageAccessToken.trim()
+    ) {
       const token = body.pageAccessToken.trim();
-      const targetPageId = (body.pageId || "").trim() || "me";
       update.pageAccessToken = token;
       update.active = true;
       update.connectedBy = user.email;
       update.connectedAt = new Date();
+      if (typeof body.autoReplyEnabled !== "boolean") {
+        update.autoReplyEnabled = true;
+      }
 
       const sub = await subscribeFacebookPageWebhook(targetPageId, token);
       webhookSubscribed = sub.ok;
       lastError = sub.ok ? "" : sub.error || "";
     }
+
+    if (webhookSubscribed !== undefined)
+      update.webhookSubscribed = webhookSubscribed;
+    if (lastError !== undefined) update.lastError = lastError;
+
+    await SocialConnection.findOneAndUpdate(
+      { platform: "facebook", pageId: targetPageId },
+      { $set: update },
+      { upsert: true, new: true }
+    );
   } else {
     if (
       typeof body.whatsappPhoneNumberId === "string" &&
@@ -138,16 +218,13 @@ export async function PUT(req: NextRequest) {
       update.connectedBy = user.email;
       update.connectedAt = new Date();
     }
+
+    await SocialConnection.findOneAndUpdate(
+      { platform: "whatsapp" },
+      { $set: update },
+      { upsert: true, new: true }
+    );
   }
-
-  if (webhookSubscribed !== undefined) update.webhookSubscribed = webhookSubscribed;
-  if (lastError !== undefined) update.lastError = lastError;
-
-  await SocialConnection.findOneAndUpdate(
-    { platform },
-    { $set: update },
-    { upsert: true, new: true }
-  );
 
   return NextResponse.json({
     ok: true,
@@ -166,9 +243,14 @@ export async function DELETE(req: NextRequest) {
     req.nextUrl.searchParams.get("platform") === "whatsapp"
       ? "whatsapp"
       : "facebook";
+  const pageId = req.nextUrl.searchParams.get("pageId")?.trim();
 
   await connectDB();
-  await SocialConnection.findOneAndDelete({ platform });
+  if (platform === "facebook" && pageId) {
+    await SocialConnection.findOneAndDelete({ platform: "facebook", pageId });
+  } else {
+    await SocialConnection.findOneAndDelete({ platform });
+  }
 
   return NextResponse.json({ ok: true });
 }

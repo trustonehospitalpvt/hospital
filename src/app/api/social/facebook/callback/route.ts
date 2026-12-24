@@ -1,7 +1,9 @@
 import { NextRequest, NextResponse } from "next/server";
 import { getSessionUser } from "@/lib/auth";
 import { connectDB } from "@/lib/mongodb";
-import SocialConnection from "@/models/SocialConnection";
+import SocialConnection, {
+  ensureSocialMultiPageIndex,
+} from "@/models/SocialConnection";
 import {
   getFacebookAppConfig,
   resolvePublicOrigin,
@@ -80,7 +82,7 @@ export async function GET(req: NextRequest) {
     const longData = (await longRes.json()) as { access_token?: string };
     const userToken = longData.access_token || shortData.access_token;
 
-    // 3. Fetch managed Facebook Pages (Page tokens from long-lived user tokens do not expire!)
+    // 3. Fetch ALL managed Facebook Pages the user authorized
     const pagesRes = await fetch(
       `https://graph.facebook.com/v21.0/me/accounts?fields=id,name,access_token&access_token=${encodeURIComponent(
         userToken
@@ -100,39 +102,49 @@ export async function GET(req: NextRequest) {
       );
     }
 
-    // Pick configured FACEBOOK_PAGE_ID if matched, otherwise first managed page
-    const { envPageId } = getFacebookAppConfig();
-    const chosen =
-      (envPageId && pages.find((p) => p.id === envPageId)) || pages[0];
-
-    // 4. Automatically subscribe the Page to Messenger webhooks
-    const subResult = await subscribeFacebookPageWebhook(
-      chosen.id,
-      chosen.access_token
-    );
-
-    // 5. Save securely in MongoDB
     await connectDB();
-    await SocialConnection.findOneAndUpdate(
-      { platform: "facebook" },
-      {
-        $set: {
-          platform: "facebook",
-          pageId: chosen.id,
-          pageName: chosen.name,
-          pageAccessToken: chosen.access_token,
-          webhookSubscribed: subResult.ok,
-          active: true,
-          autoReplyEnabled: true,
-          lastError: subResult.ok ? "" : subResult.error || "",
-          connectedBy: user.email,
-          connectedAt: new Date(),
-        },
-      },
-      { upsert: true }
-    );
+    await ensureSocialMultiPageIndex();
 
-    const res = backUrl("connected", chosen.name);
+    // 4. Save EVERY selected page individually & subscribe its Messenger webhook
+    const savedNames: string[] = [];
+    for (const p of pages) {
+      const existing = await SocialConnection.findOne({
+        platform: "facebook",
+        pageId: p.id,
+      }).lean();
+
+      const subResult = await subscribeFacebookPageWebhook(
+        p.id,
+        p.access_token
+      );
+
+      await SocialConnection.findOneAndUpdate(
+        { platform: "facebook", pageId: p.id },
+        {
+          $set: {
+            platform: "facebook",
+            pageId: p.id,
+            pageName: p.name,
+            pageAccessToken: p.access_token,
+            webhookSubscribed: subResult.ok,
+            active: true,
+            autoReplyEnabled: existing ? existing.autoReplyEnabled : true,
+            lastError: subResult.ok ? "" : subResult.error || "",
+            connectedBy: user.email,
+            connectedAt: new Date(),
+          },
+        },
+        { upsert: true }
+      );
+      savedNames.push(p.name);
+    }
+
+    const summary =
+      savedNames.length === 1
+        ? savedNames[0]
+        : `${savedNames.length} pages (${savedNames.join(", ")})`;
+
+    const res = backUrl("connected", summary);
     res.cookies.delete("fb_oauth_state");
     return res;
   } catch (err) {

@@ -2,7 +2,9 @@ import crypto from "crypto";
 import { connectDB } from "@/lib/mongodb";
 import { processPatientMessage, type ChatContext } from "@/lib/chatbot";
 import type { ChatHistoryTurn } from "@/lib/gemini";
-import SocialConnection from "@/models/SocialConnection";
+import SocialConnection, {
+  ensureSocialMultiPageIndex,
+} from "@/models/SocialConnection";
 import SocialSession from "@/models/SocialSession";
 
 const GRAPH_VERSION = "v21.0";
@@ -107,19 +109,64 @@ function splitLongText(text: string, maxLen = 1900): string[] {
   return chunks;
 }
 
-export async function getActiveFacebookCredentials(): Promise<{
+export async function getActiveFacebookCredentials(
+  targetPageId?: string
+): Promise<{
   pageId: string;
   pageName: string;
   pageAccessToken: string;
   autoReplyEnabled: boolean;
 }> {
   await connectDB().catch(() => {});
-  const dbConn = await SocialConnection.findOne({ platform: "facebook" })
-    .lean()
-    .catch(() => null);
   const envCfg = getFacebookAppConfig();
 
-  if (dbConn?.active && dbConn.pageAccessToken) {
+  // 1. Exact Page match in MongoDB (supports multiple connected Facebook Pages!)
+  if (targetPageId) {
+    const matched = await SocialConnection.findOne({
+      platform: "facebook",
+      pageId: targetPageId,
+    })
+      .lean()
+      .catch(() => null);
+    if (matched) {
+      return {
+        pageId: matched.pageId || targetPageId,
+        pageName: matched.pageName || `Page ${targetPageId}`,
+        pageAccessToken:
+          matched.active && matched.pageAccessToken
+            ? matched.pageAccessToken
+            : envCfg.envPageId === targetPageId
+              ? envCfg.envPageAccessToken
+              : "",
+        autoReplyEnabled: matched.active ? (matched.autoReplyEnabled ?? true) : false,
+      };
+    }
+  }
+
+  // 2. Fallback to ENV page match if targetPageId matches FACEBOOK_PAGE_ID
+  if (
+    targetPageId &&
+    envCfg.envPageId === targetPageId &&
+    envCfg.envPageAccessToken
+  ) {
+    return {
+      pageId: envCfg.envPageId,
+      pageName: `Page ${envCfg.envPageId}`,
+      pageAccessToken: envCfg.envPageAccessToken,
+      autoReplyEnabled: true,
+    };
+  }
+
+  // 3. Fallback when no targetPageId was supplied (first active connected page or ENV)
+  const dbConn = await SocialConnection.findOne({
+    platform: "facebook",
+    active: true,
+  })
+    .sort({ connectedAt: -1 })
+    .lean()
+    .catch(() => null);
+
+  if (dbConn?.pageAccessToken) {
     return {
       pageId: dbConn.pageId || envCfg.envPageId || "me",
       pageName: dbConn.pageName || "Connected Facebook Page",
@@ -132,7 +179,7 @@ export async function getActiveFacebookCredentials(): Promise<{
     pageId: envCfg.envPageId || "me",
     pageName: envCfg.envPageId ? `Page ${envCfg.envPageId}` : "",
     pageAccessToken: envCfg.envPageAccessToken,
-    autoReplyEnabled: dbConn ? dbConn.autoReplyEnabled : true,
+    autoReplyEnabled: true,
   };
 }
 
@@ -160,7 +207,7 @@ export async function sendFacebookMessengerReply(
   overrideToken?: string,
   overridePageId?: string
 ): Promise<{ ok: boolean; error?: string }> {
-  const creds = await getActiveFacebookCredentials();
+  const creds = await getActiveFacebookCredentials(overridePageId);
   const token = overrideToken || creds.pageAccessToken;
   const pageId = overridePageId || creds.pageId || "me";
 
@@ -289,18 +336,24 @@ export async function handleSocialIncomingMessage(params: {
   }
 
   await connectDB();
+  await ensureSocialMultiPageIndex();
 
-  // Check if auto-reply is enabled for this channel
+  // Check if auto-reply is enabled for this EXACT Facebook Page or WhatsApp channel
   const creds =
     platform === "facebook"
-      ? await getActiveFacebookCredentials()
+      ? await getActiveFacebookCredentials(pageId)
       : await getActiveWhatsAppCredentials();
 
   if (!creds.autoReplyEnabled) {
     return { ok: true, replied: false };
   }
 
-  const sessionKey = `${platform}:${senderId}`;
+  const resolvedPageId =
+    platform === "facebook" ? pageId || ("pageId" in creds ? creds.pageId : "") : "";
+  const sessionKey =
+    platform === "facebook" && resolvedPageId
+      ? `facebook:${resolvedPageId}:${senderId}`
+      : `${platform}:${senderId}`;
   const session = await SocialSession.findOne({ sessionKey }).lean();
 
   // Reset stale session after 24 hours of inactivity
@@ -321,7 +374,6 @@ export async function handleSocialIncomingMessage(params: {
     prevHistory
   );
 
-  // Append quick reply options subtly as numbered hint on Messenger/WhatsApp
   const fullReply = result.reply.trim();
 
   const updatedHistory: ChatHistoryTurn[] = [
@@ -351,15 +403,23 @@ export async function handleSocialIncomingMessage(params: {
           senderId,
           fullReply,
           undefined,
-          pageId || undefined
+          resolvedPageId || undefined
         )
       : await sendWhatsAppReply(senderId, fullReply);
 
+  const filter =
+    platform === "facebook" && resolvedPageId
+      ? { platform: "facebook", pageId: resolvedPageId }
+      : { platform };
+
   await SocialConnection.findOneAndUpdate(
-    { platform },
+    filter,
     {
       $set: {
         platform,
+        ...(platform === "facebook" && resolvedPageId
+          ? { pageId: resolvedPageId }
+          : {}),
         lastWebhookAt: new Date(),
         lastError: sendResult.ok ? "" : sendResult.error || "Send failed",
       },

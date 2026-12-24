@@ -9,31 +9,39 @@ import {
   Link2Off,
   Loader2,
   MessageCircle,
+  Plus,
   RefreshCw,
   Save,
   ShieldCheck,
   XCircle,
 } from "lucide-react";
 
+interface FacebookPageStatus {
+  pageId: string;
+  pageName: string;
+  connected: boolean;
+  source: "oauth" | "env";
+  tokenHint: string;
+  webhookSubscribed: boolean;
+  autoReplyEnabled: boolean;
+  messagesReplied: number;
+  activeSessions: number;
+  lastWebhookAt: string | null;
+  lastError: string;
+  connectedAt: string | null;
+}
+
 interface SocialStatusResponse {
   ok: boolean;
   origin: string;
   webhookVerifyConfigured: boolean;
   webhookVerifyHint: string;
+  facebookPages: FacebookPageStatus[];
   facebook: {
     oauthConfigured: boolean;
     connected: boolean;
-    source: "oauth" | "env" | "none";
-    pageId: string;
-    pageName: string;
-    tokenHint: string;
-    webhookSubscribed: boolean;
-    autoReplyEnabled: boolean;
     messagesReplied: number;
     activeSessions: number;
-    lastWebhookAt: string | null;
-    lastError: string;
-    connectedAt: string | null;
     webhookUrl: string;
   };
   whatsapp: {
@@ -61,12 +69,14 @@ export default function SocialChannelsManager({
   const [savingFb, setSavingFb] = useState(false);
   const [savingWa, setSavingWa] = useState(false);
 
+  // Empty by default so adding another Facebook Page is instant
   const [fbPageId, setFbPageId] = useState("");
   const [fbPageName, setFbPageName] = useState("");
   const [fbToken, setFbToken] = useState("");
 
   const [waPhoneId, setWaPhoneId] = useState("");
   const [waToken, setWaToken] = useState("");
+
   const showToastRef = useRef(showToast);
   useEffect(() => {
     showToastRef.current = showToast;
@@ -79,8 +89,6 @@ export default function SocialChannelsManager({
       if (res.ok) {
         const data = (await res.json()) as SocialStatusResponse;
         setStatus(data);
-        setFbPageId((prev) => prev || data.facebook.pageId || "");
-        setFbPageName((prev) => prev || data.facebook.pageName || "");
         setWaPhoneId((prev) => prev || data.whatsapp.phoneNumberId || "");
       }
     } finally {
@@ -101,7 +109,9 @@ export default function SocialChannelsManager({
         "Add FACEBOOK_APP_ID and FACEBOOK_APP_SECRET in .env.local first."
       );
     } else if (fbResult === "error") {
-      showToastRef.current(`Facebook connect failed: ${msg || "Please try again."}`);
+      showToastRef.current(
+        `Facebook connect failed: ${msg || "Please try again."}`
+      );
     }
 
     fetch("/api/social/status", { cache: "no-store" })
@@ -109,8 +119,6 @@ export default function SocialChannelsManager({
       .then((data: SocialStatusResponse | null) => {
         if (cancelled || !data) return;
         setStatus(data);
-        setFbPageId(data.facebook.pageId || "");
-        setFbPageName(data.facebook.pageName || "");
         setWaPhoneId(data.whatsapp.phoneNumberId || "");
       })
       .catch(() => {});
@@ -126,27 +134,41 @@ export default function SocialChannelsManager({
     setTimeout(() => setCopiedKey(""), 1600);
   }
 
-  async function toggleAutoReply(
-    platform: "facebook" | "whatsapp",
-    next: boolean
-  ) {
+  async function toggleFacebookPage(page: FacebookPageStatus, next: boolean) {
     const res = await fetch("/api/social/status", {
       method: "PUT",
       headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ platform, autoReplyEnabled: next }),
+      body: JSON.stringify({
+        platform: "facebook",
+        pageId: page.pageId,
+        pageName: page.pageName,
+        autoReplyEnabled: next,
+      }),
     });
     if (res.ok) {
       showToast(
-        `${platform === "facebook" ? "Facebook Messenger" : "WhatsApp"} auto-reply ${next ? "enabled" : "paused"}.`
+        `${page.pageName}: Auto-Reply ${next ? "ON" : "PAUSED"}!`
       );
+      await loadStatus();
+    }
+  }
+
+  async function toggleWhatsApp(next: boolean) {
+    const res = await fetch("/api/social/status", {
+      method: "PUT",
+      headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ platform: "whatsapp", autoReplyEnabled: next }),
+    });
+    if (res.ok) {
+      showToast(`WhatsApp auto-reply ${next ? "ON" : "PAUSED"}.`);
       await loadStatus();
     }
   }
 
   async function saveManualFacebook(e: React.FormEvent) {
     e.preventDefault();
-    if (!fbToken.trim()) {
-      showToast("Please paste a Facebook Page Access Token.");
+    if (!fbPageId.trim() || !fbToken.trim()) {
+      showToast("Please enter both Page ID and Page Access Token.");
       return;
     }
     setSavingFb(true);
@@ -156,17 +178,20 @@ export default function SocialChannelsManager({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           platform: "facebook",
-          pageId: fbPageId,
-          pageName: fbPageName,
-          pageAccessToken: fbToken,
+          pageId: fbPageId.trim(),
+          pageName: fbPageName.trim(),
+          pageAccessToken: fbToken.trim(),
+          autoReplyEnabled: true,
         }),
       });
       const data = await res.json();
-      if (!res.ok) throw new Error(data.error || "Failed to save token");
+      if (!res.ok) throw new Error(data.error || "Failed to save page");
+      setFbPageId("");
+      setFbPageName("");
       setFbToken("");
       showToast(
         data.webhookSubscribed
-          ? "Facebook Page connected & webhook subscribed!"
+          ? "Facebook Page added & webhook subscribed!"
           : "Facebook Page token saved!"
       );
       await loadStatus();
@@ -205,19 +230,29 @@ export default function SocialChannelsManager({
     }
   }
 
-  async function handleDisconnect(platform: "facebook" | "whatsapp") {
-    const res = await fetch(`/api/social/status?platform=${platform}`, {
+  async function handleDisconnectFacebookPage(page: FacebookPageStatus) {
+    const res = await fetch(
+      `/api/social/status?platform=facebook&pageId=${encodeURIComponent(page.pageId)}`,
+      { method: "DELETE" }
+    );
+    if (res.ok) {
+      showToast(`${page.pageName} disconnected.`);
+      await loadStatus();
+    }
+  }
+
+  async function handleDisconnectWhatsApp() {
+    const res = await fetch("/api/social/status?platform=whatsapp", {
       method: "DELETE",
     });
     if (res.ok) {
-      showToast(
-        `${platform === "facebook" ? "Facebook Page" : "WhatsApp"} disconnected.`
-      );
+      showToast("WhatsApp disconnected.");
       await loadStatus();
     }
   }
 
   const fb = status?.facebook;
+  const fbPages = status?.facebookPages || [];
   const wa = status?.whatsapp;
 
   return (
@@ -227,10 +262,10 @@ export default function SocialChannelsManager({
         <div className="space-y-1">
           <h2 className="text-lg font-extrabold text-[#0A1D37] inline-flex items-center gap-2">
             <MessageCircle className="w-5 h-5 text-[#1D6CF6]" />
-            <span>Facebook Messenger &amp; WhatsApp Auto-Reply (Gemini AI)</span>
+            <span>Facebook Pages &amp; WhatsApp Auto-Reply (Gemini AI)</span>
           </h2>
           <p className="text-xs text-slate-500">
-            পেজের Messenger অথবা WhatsApp নম্বরে যেকোনো মেসেজ এলেই ওয়েবসাইটের একই স্মার্ট Gemini AI সরাসরি ইনবক্সে রিপ্লাই ও সিরিয়াল বুকিং করবে।
+            একাধিক Facebook Page যুক্ত করুন এবং প্রতিটি পেজের জন্য আলাদাভাবে Auto-Reply <strong>ON / OFF</strong> সেট করুন।
           </p>
         </div>
 
@@ -246,22 +281,18 @@ export default function SocialChannelsManager({
 
       {/* Main 2-Column Channel Cards */}
       <div className="grid grid-cols-1 lg:grid-cols-2 gap-6 items-start">
-        {/* FACEBOOK MESSENGER CARD */}
+        {/* FACEBOOK MULTI-PAGE CARD */}
         <div className="bg-white rounded-3xl p-6 border border-slate-100 shadow-sm space-y-5">
           <div className="flex items-start justify-between gap-3">
             <div>
               <span className="inline-flex items-center gap-1.5 px-2.5 py-1 rounded-full bg-blue-50 text-[#1D6CF6] text-[11px] font-bold mb-2">
-                Facebook Messenger
+                Facebook Messenger ({fbPages.length} Pages)
               </span>
               <h3 className="text-lg font-bold text-[#0A1D37]">
-                {fb?.connected
-                  ? fb.pageName || "Connected Facebook Page"
-                  : "Connect Your Facebook Page"}
+                Manage Connected Pages
               </h3>
               <p className="text-xs text-slate-500 mt-0.5">
-                {fb?.connected
-                  ? `Page ID: ${fb.pageId || "N/A"} · Source: ${fb.source.toUpperCase()}`
-                  : "এক ক্লিকে Facebook Page কানেক্ট করে Messenger Auto-Reply চালু করুন।"}
+                যেই পেজটির Auto-Reply ON থাকবে, শুধুমাত্র সেই পেজেই AI অটো-রিপ্লাই যাবে।
               </p>
             </div>
 
@@ -277,11 +308,15 @@ export default function SocialChannelsManager({
               ) : (
                 <XCircle className="w-3.5 h-3.5" />
               )}
-              <span>{fb?.connected ? "Connected" : "Not Connected"}</span>
+              <span>
+                {fb?.connected
+                  ? `${fbPages.filter((p) => p.autoReplyEnabled).length} Active`
+                  : "Not Connected"}
+              </span>
             </span>
           </div>
 
-          {/* ONE-CLICK FACEBOOK OAUTH BUTTON */}
+          {/* ONE-CLICK ADD / RECONNECT MULTIPLE PAGES */}
           <div className="flex flex-wrap items-center gap-2.5">
             <a
               href="/api/social/facebook/connect"
@@ -289,83 +324,105 @@ export default function SocialChannelsManager({
             >
               <ExternalLink className="w-4 h-4" />
               <span>
-                {fb?.connected
-                  ? "Reconnect Facebook Page (1-Click)"
+                {fbPages.length > 0
+                  ? "+ Add / Sync Facebook Pages (1-Click)"
                   : "Connect Facebook Page (1-Click)"}
               </span>
             </a>
-
-            {fb?.connected && (
-              <>
-                <button
-                  type="button"
-                  onClick={() =>
-                    void toggleAutoReply("facebook", !fb.autoReplyEnabled)
-                  }
-                  className={`px-4 py-3 rounded-xl text-xs font-bold cursor-pointer ${
-                    fb.autoReplyEnabled
-                      ? "bg-amber-100 hover:bg-amber-200 text-amber-900"
-                      : "bg-emerald-100 hover:bg-emerald-200 text-emerald-900"
-                  }`}
-                >
-                  {fb.autoReplyEnabled ? "Pause Auto-Reply" : "Enable Auto-Reply"}
-                </button>
-
-                {fb.source === "oauth" && (
-                  <button
-                    type="button"
-                    onClick={() => void handleDisconnect("facebook")}
-                    className="p-3 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer"
-                    title="Disconnect Facebook Page"
-                  >
-                    <Link2Off className="w-4 h-4" />
-                  </button>
-                )}
-              </>
-            )}
           </div>
 
           {!fb?.oauthConfigured && (
             <div className="rounded-2xl bg-amber-50 border border-amber-200 p-3.5 text-xs text-amber-900">
               1-Click OAuth চালু করতে <code>.env.local</code>-এ{" "}
               <code>FACEBOOK_APP_ID</code> ও <code>FACEBOOK_APP_SECRET</code>{" "}
-              যোগ করুন (অথবা নিচে সরাসরি Page Access Token পেস্ট করে সেভ করুন)।
+              যোগ করুন (অথবা নিচে ম্যানুয়ালি পেজ যুক্ত করুন)।
             </div>
           )}
 
-          {/* Stats Strip */}
-          {fb && (
-            <div className="grid grid-cols-3 gap-2.5">
-              <div className="rounded-2xl bg-slate-50 border border-slate-100 p-3 text-center">
-                <p className="text-lg font-extrabold text-[#0A1D37]">
-                  {fb.messagesReplied}
-                </p>
-                <p className="text-[10px] font-semibold text-slate-500">
-                  Auto-Replied
-                </p>
-              </div>
-              <div className="rounded-2xl bg-slate-50 border border-slate-100 p-3 text-center">
-                <p className="text-lg font-extrabold text-[#1D6CF6]">
-                  {fb.activeSessions}
-                </p>
-                <p className="text-[10px] font-semibold text-slate-500">
-                  Chats Saved
-                </p>
-              </div>
-              <div className="rounded-2xl bg-slate-50 border border-slate-100 p-3 text-center">
-                <p className="text-xs font-extrabold text-emerald-700 mt-1">
-                  {fb.webhookSubscribed ? "Subscribed" : fb.connected ? "Token Set" : "—"}
-                </p>
-                <p className="text-[10px] font-semibold text-slate-500 mt-1">
-                  Webhook
-                </p>
-              </div>
-            </div>
-          )}
+          {/* PER-PAGE LIST WITH INDIVIDUAL AUTO-REPLY TOGGLE */}
+          {fbPages.length > 0 && (
+            <div className="space-y-3">
+              {fbPages.map((page) => (
+                <div
+                  key={page.pageId}
+                  className={`rounded-2xl border p-4 space-y-3 transition-all ${
+                    page.autoReplyEnabled
+                      ? "bg-blue-50/40 border-blue-200"
+                      : "bg-slate-50 border-slate-200"
+                  }`}
+                >
+                  <div className="flex items-start justify-between gap-3">
+                    <div className="min-w-0">
+                      <div className="flex flex-wrap items-center gap-1.5">
+                        <p className="text-sm font-extrabold text-[#0A1D37] truncate">
+                          {page.pageName}
+                        </p>
+                        <span
+                          className={`px-2 py-0.5 rounded-full text-[10px] font-bold ${
+                            page.autoReplyEnabled
+                              ? "bg-emerald-100 text-emerald-800"
+                              : "bg-amber-100 text-amber-900"
+                          }`}
+                        >
+                          {page.autoReplyEnabled ? "Auto-Reply ON" : "PAUSED"}
+                        </span>
+                      </div>
+                      <p className="text-[11px] text-slate-500 mt-0.5 font-mono">
+                        ID: {page.pageId} · {page.source.toUpperCase()} ·{" "}
+                        {page.webhookSubscribed ? "Subscribed ✓" : "Token Set"}
+                      </p>
+                    </div>
 
-          {fb?.lastError && (
-            <div className="rounded-xl bg-rose-50 border border-rose-200 p-3 text-xs text-rose-700">
-              Last Error: {fb.lastError}
+                    <div className="flex items-center gap-1.5 shrink-0">
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void toggleFacebookPage(page, !page.autoReplyEnabled)
+                        }
+                        className={`px-3 py-1.5 rounded-xl text-[11px] font-bold cursor-pointer transition-colors ${
+                          page.autoReplyEnabled
+                            ? "bg-amber-100 hover:bg-amber-200 text-amber-900"
+                            : "bg-emerald-600 hover:bg-emerald-700 text-white"
+                        }`}
+                      >
+                        {page.autoReplyEnabled ? "Turn OFF" : "Turn ON"}
+                      </button>
+
+                      {page.source === "oauth" && (
+                        <button
+                          type="button"
+                          onClick={() => void handleDisconnectFacebookPage(page)}
+                          className="p-1.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 cursor-pointer"
+                          title="Remove this page"
+                        >
+                          <Link2Off className="w-3.5 h-3.5" />
+                        </button>
+                      )}
+                    </div>
+                  </div>
+
+                  <div className="flex flex-wrap items-center gap-4 text-[11px] font-semibold text-slate-600">
+                    <span>
+                      Auto-Replied:{" "}
+                      <strong className="text-[#0A1D37]">
+                        {page.messagesReplied}
+                      </strong>
+                    </span>
+                    <span>
+                      Active Chats:{" "}
+                      <strong className="text-[#1D6CF6]">
+                        {page.activeSessions}
+                      </strong>
+                    </span>
+                  </div>
+
+                  {page.lastError && (
+                    <p className="text-[11px] text-rose-600 bg-rose-50 rounded-lg px-2.5 py-1.5 border border-rose-200">
+                      Error: {page.lastError}
+                    </p>
+                  )}
+                </div>
+              ))}
             </div>
           )}
 
@@ -373,7 +430,7 @@ export default function SocialChannelsManager({
           {fb && (
             <div className="rounded-2xl bg-slate-50 border border-slate-200/80 p-3 space-y-1.5">
               <p className="text-[11px] font-bold text-slate-600">
-                Facebook Messenger Callback Webhook URL
+                Shared Facebook Messenger Webhook URL
               </p>
               <div className="flex items-center gap-2">
                 <code className="flex-1 text-[11px] font-mono bg-white px-2.5 py-1.5 rounded-lg border border-slate-200 truncate">
@@ -394,25 +451,26 @@ export default function SocialChannelsManager({
             </div>
           )}
 
-          {/* Manual Token Fallback Form */}
+          {/* Manual Add Another Facebook Page Form */}
           <form
             onSubmit={saveManualFacebook}
             className="pt-3 border-t border-slate-100 space-y-2.5"
           >
-            <p className="text-xs font-bold text-slate-700">
-              Manual Connect (Page Access Token দিয়ে)
+            <p className="text-xs font-bold text-slate-700 inline-flex items-center gap-1.5">
+              <Plus className="w-3.5 h-3.5 text-[#1D6CF6]" />
+              <span>Add Another Facebook Page Manually</span>
             </p>
             <div className="grid grid-cols-2 gap-2">
               <input
                 value={fbPageId}
                 onChange={(e) => setFbPageId(e.target.value)}
-                placeholder="Page ID"
+                placeholder="Page ID *"
                 className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
               />
               <input
                 value={fbPageName}
                 onChange={(e) => setFbPageName(e.target.value)}
-                placeholder="Page Name (optional)"
+                placeholder="Page Name"
                 className="px-3 py-2 rounded-xl border border-slate-200 text-xs"
               />
             </div>
@@ -420,7 +478,7 @@ export default function SocialChannelsManager({
               type="password"
               value={fbToken}
               onChange={(e) => setFbToken(e.target.value)}
-              placeholder="Paste FACEBOOK_PAGE_ACCESS_TOKEN"
+              placeholder="Paste Page Access Token *"
               className="w-full px-3 py-2 rounded-xl border border-slate-200 text-xs"
             />
             <button
@@ -433,7 +491,7 @@ export default function SocialChannelsManager({
               ) : (
                 <Save className="w-3.5 h-3.5" />
               )}
-              <span>Save Page Token &amp; Subscribe</span>
+              <span>Add Page &amp; Subscribe</span>
             </button>
           </form>
         </div>
@@ -477,21 +535,19 @@ export default function SocialChannelsManager({
             <div className="flex flex-wrap items-center gap-2.5">
               <button
                 type="button"
-                onClick={() =>
-                  void toggleAutoReply("whatsapp", !wa.autoReplyEnabled)
-                }
+                onClick={() => void toggleWhatsApp(!wa.autoReplyEnabled)}
                 className={`px-4 py-2.5 rounded-xl text-xs font-bold cursor-pointer ${
                   wa.autoReplyEnabled
                     ? "bg-amber-100 hover:bg-amber-200 text-amber-900"
                     : "bg-emerald-100 hover:bg-emerald-200 text-emerald-900"
                 }`}
               >
-                {wa.autoReplyEnabled ? "Pause Auto-Reply" : "Enable Auto-Reply"}
+                {wa.autoReplyEnabled ? "Turn OFF Auto-Reply" : "Turn ON Auto-Reply"}
               </button>
               {wa.source === "dashboard" && (
                 <button
                   type="button"
-                  onClick={() => void handleDisconnect("whatsapp")}
+                  onClick={() => void handleDisconnectWhatsApp()}
                   className="inline-flex items-center gap-1 px-3 py-2.5 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-600 text-xs font-bold cursor-pointer"
                 >
                   <Link2Off className="w-3.5 h-3.5" /> Disconnect
@@ -591,50 +647,32 @@ export default function SocialChannelsManager({
       <div className="bg-[#0A1D37] text-white rounded-3xl p-6 space-y-3">
         <div className="flex items-center gap-2 text-teal-300 font-bold text-sm">
           <ShieldCheck className="w-5 h-5" />
-          <span>Meta Developer / .env.local Setup Guide</span>
+          <span>Meta Developer / Multi-Page Guide</span>
         </div>
-        <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs text-slate-300">
-          <pre className="bg-white/5 border border-white/10 rounded-2xl p-4 font-mono leading-relaxed overflow-x-auto">{`# Shared Meta Webhook Verify Token
-META_WEBHOOK_VERIFY_TOKEN=trustone_verify_2026
-
-# Facebook Messenger (1-Click OAuth + Direct Reply)
-FACEBOOK_APP_ID=your_meta_app_id
-FACEBOOK_APP_SECRET=your_meta_app_secret
-FACEBOOK_PAGE_ID=optional_page_id
-FACEBOOK_PAGE_ACCESS_TOKEN=optional_direct_token
-
-# WhatsApp Business Cloud API
-WHATSAPP_PHONE_NUMBER_ID=your_phone_number_id
-WHATSAPP_ACCESS_TOKEN=your_whatsapp_token`}</pre>
-          <ul className="space-y-2 list-disc list-inside leading-relaxed">
-            <li>
-              Meta App Dashboard → <strong>Facebook Login → Settings</strong>-এ
-              Valid OAuth Redirect URI যোগ করুন:{" "}
-              <code className="text-blue-300">
-                {status?.origin || "https://your-domain.com"}
-                /api/social/facebook/callback
-              </code>
-            </li>
-            <li>
-              Webhook URL হিসেবে উপরের <strong>Facebook</strong> ও{" "}
-              <strong>WhatsApp</strong> Callback URL বসান এবং{" "}
-              <code>META_WEBHOOK_VERIFY_TOKEN</code> মিলিয়ে দিন।
-            </li>
-            <li>
-              Verify Token স্ট্যাটাস:{" "}
-              <strong className="text-emerald-300">
-                {status?.webhookVerifyConfigured
-                  ? `Configured (${status.webhookVerifyHint})`
-                  : "Not set in .env.local yet"}
-              </strong>
-            </li>
-            <li>
-              <strong>Webhook Fields:</strong> Messenger-এ{" "}
-              <code>messages, messaging_postbacks</code> এবং WhatsApp-এ{" "}
-              <code>messages</code> সাবস্ক্রাইব করুন।
-            </li>
-          </ul>
-        </div>
+        <ul className="space-y-1.5 text-xs text-slate-300 list-disc list-inside leading-relaxed">
+          <li>
+            <strong>+ Add / Sync Facebook Pages (1-Click)</strong> ক্লিক করে
+            ফেসবুক পপআপে যেসব পেজ টিক (✓) দেবেন, সেগুলো সবগুলোই আলাদাভাবে নিচে যুক্ত হবে।
+          </li>
+          <li>
+            প্রতিটি পেজের পাশে <strong>Turn ON / Turn OFF</strong> বাটন আছে — আপনি নিজে ঠিক করতে পারবেন ঠিক কোন পেজে অটো-রিপ্লাই যাবে।
+          </li>
+          <li>
+            Valid OAuth Redirect URI:{" "}
+            <code className="text-blue-300">
+              {status?.origin || "https://hospital-tan-seven.vercel.app"}
+              /api/social/facebook/callback
+            </code>
+          </li>
+          <li>
+            Verify Token স্ট্যাটাস:{" "}
+            <strong className="text-emerald-300">
+              {status?.webhookVerifyConfigured
+                ? `Configured (${status.webhookVerifyHint})`
+                : "Not set yet"}
+            </strong>
+          </li>
+        </ul>
       </div>
     </div>
   );

@@ -2,8 +2,6 @@ import { NextRequest, NextResponse } from "next/server";
 import { connectDB } from "@/lib/mongodb";
 import Appointment from "@/models/Appointment";
 import { getSessionUser } from "@/lib/auth";
-import { sendAppointmentBookingSms } from "@/lib/sms";
-import { getDoctorById, getDoctors } from "@/lib/data";
 
 export async function GET(req: NextRequest) {
   try {
@@ -56,32 +54,10 @@ export async function POST(req: NextRequest) {
       }
     }
 
-    const randomDigits = Math.floor(1000 + Math.random() * 9000);
+    const randomDigits = Math.floor(10000 + Math.random() * 90000);
     const bookingCode = `TOH-${new Date().getFullYear()}-${randomDigits}`;
 
-    let doctorPhone = "01895-613801";
-    let chamberTime = "";
-    const matchedDoctor =
-      (body.doctorId ? await getDoctorById(body.doctorId) : null) ||
-      (await getDoctors()).find((d) => d.name === body.doctorName) ||
-      null;
-    if (matchedDoctor) {
-      if (matchedDoctor.phone) doctorPhone = matchedDoctor.phone;
-      if (matchedDoctor.chamberTime) chamberTime = matchedDoctor.chamberTime;
-    }
-
-    const sms = await sendAppointmentBookingSms({
-      bookingCode,
-      patientName: body.patientName,
-      patientPhone: body.patientPhone,
-      doctorName: body.doctorName,
-      department: body.department,
-      appointmentDate: body.appointmentDate,
-      timeSlot: body.timeSlot,
-      doctorPhone,
-      chamberTime,
-    });
-
+    // Save as pending WITHOUT sending SMS. SMS is sent ONLY when admin confirms the booking!
     const appointment = await Appointment.create({
       bookingCode,
       patientName: body.patientName,
@@ -94,13 +70,11 @@ export async function POST(req: NextRequest) {
       timeSlot: body.timeSlot,
       notes: body.notes || "",
       status: "pending",
-      smsStatus: sms.status,
-      smsMessage: sms.message,
-      smsDetail: sms.detail,
-      smsSentAt: sms.sentAt ? new Date(sms.sentAt) : undefined,
+      smsStatus: "not_configured",
+      smsDetail: "Pending admin confirmation — SMS will be sent when marked Confirmed.",
     });
 
-    return NextResponse.json({ ok: true, appointment, sms }, { status: 201 });
+    return NextResponse.json({ ok: true, appointment }, { status: 201 });
   } catch (error) {
     return NextResponse.json(
       {

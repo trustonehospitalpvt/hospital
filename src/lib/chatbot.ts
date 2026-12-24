@@ -11,7 +11,6 @@ import Appointment from "@/models/Appointment";
 import DailyDoctorList from "@/models/DailyDoctorList";
 import Notice from "@/models/Notice";
 import Service from "@/models/Service";
-import { sendAppointmentBookingSms } from "@/lib/sms";
 import {
   generateGeminiSmartReply,
   isGeminiConfigured,
@@ -591,7 +590,7 @@ export async function processPatientMessage(
       const patientAge = ctx.patient_age || "";
 
       const fingerprint = `${doctorName}|${appointmentDate}|${patientPhone}`;
-      if (ctx.last_booking_fingerprint === fingerprint && ctx.booking_status === "CONFIRMED") {
+      if (ctx.last_booking_fingerprint === fingerprint && (ctx.booking_status === "CONFIRMED" || ctx.booking_status === "PENDING")) {
         return {
           reply:
             "আপনার এই বুকিংটি ইতিমধ্যেই নিশ্চিত করা হয়েছে। নতুন কোনো পরিবর্তনের জন্য 01895-613801 নম্বরে যোগাযোগ করুন।",
@@ -604,10 +603,9 @@ export async function processPatientMessage(
         await connectDB();
         const randomDigits = Math.floor(10000 + Math.random() * 90000);
         const bookingCode = `TOH-${new Date().getFullYear()}-${randomDigits}`;
-        const activeDoc = directory.find((d) => d.name === doctorName);
 
-        // 1. Always save booking to MongoDB first so it is never lost
-        const created = await Appointment.create({
+        // Save booking as PENDING — SMS is sent ONLY when admin confirms the booking!
+        await Appointment.create({
           bookingCode,
           patientName,
           patientEmail: "chatbot@trustonehospitalpvt.com",
@@ -620,42 +618,18 @@ export async function processPatientMessage(
           notes: `AI Chatbot Booking | বয়স: ${patientAge}`,
           status: "pending",
           smsStatus: "not_configured",
+          smsDetail: "Pending admin confirmation — SMS will be sent when marked Confirmed.",
         });
-
-        // 2. Send instant confirmation SMS to patient's mobile number
-        const sms = await sendAppointmentBookingSms({
-          bookingCode,
-          patientName,
-          patientPhone,
-          doctorName,
-          department,
-          appointmentDate,
-          timeSlot,
-          doctorPhone: activeDoc?.serial || HOSPITAL_KNOWLEDGE.serial,
-        });
-
-        await Appointment.findByIdAndUpdate(created._id, {
-          smsStatus: sms.status,
-          smsMessage: sms.message,
-          smsDetail: sms.detail,
-          smsSentAt: sms.sentAt ? new Date(sms.sentAt) : undefined,
-        }).catch(() => { });
 
         ctx.booking_step = "confirmed";
-        ctx.booking_status = "CONFIRMED";
+        ctx.booking_status = "PENDING";
         ctx.current_booking_intent = false;
         ctx.last_booking_fingerprint = fingerprint;
 
         const wd = getWeekdayForIso(appointmentDate);
-        const smsLine =
-          sms.status === "sent"
-            ? `\n📲 কনফার্মেশন SMS সফলভাবে আপনার নম্বর (${maskPhone(patientPhone)})-এ পাঠানো হয়েছে।`
-            : sms.status === "not_configured"
-              ? `\n📲 (লাইভ SMS পাঠাতে .env.local-এ BulkSMSBD কী সেট করা প্রয়োজন।)`
-              : `\n📲 SMS পাঠাতে সমস্যা হয়েছে (${sms.detail}) — অনুগ্রহ করে বুকিং কোডটি সংরক্ষণ করুন।`;
 
         return {
-          reply: `আপনার সিরিয়াল সফলভাবে নিশ্চিত হয়েছে। ✅\nরোগীর নাম: ${patientName}\nবয়স: ${patientAge}\nমোবাইল: ${maskPhone(patientPhone)}\nচিকিৎসক: ${doctorName}\nতারিখ: ${formatIsoToDisplayBn(appointmentDate)} (${wd.bn})\nসময়: ${timeSlot}\nসিরিয়াল / বুকিং কোড: ${bookingCode}${smsLine}\n\nট্রাস্ট ওয়ান হসপিটাল (প্রা.)\nসিরিয়াল ও তথ্য: 01895-613801`,
+          reply: `আপনার বুকিং রিকোয়েস্টটি সফলভাবে জমা হয়েছে (স্ট্যাটাস: পেন্ডিং)। ⏳\nরোগীর নাম: ${patientName}\nবয়স: ${patientAge}\nমোবাইল: ${maskPhone(patientPhone)}\nচিকিৎসক: ${doctorName}\nতারিখ: ${formatIsoToDisplayBn(appointmentDate)} (${wd.bn})\nসময়: ${timeSlot}\nবুকিং কোড: ${bookingCode}\n\n📲 হাসপাতাল কর্তৃপক্ষ আপনার সিরিয়াল কনফার্ম করলে সাথে সাথেই আপনার নম্বরে কনফার্মেশন SMS চলে যাবে।\n\nট্রাস্ট ওয়ান হসপিটাল (প্রা.)\nসিরিয়াল ও তথ্য: 01895-613801`,
           quickReplies: ["আজকের ডাক্তার তালিকা", "হাসপাতালের ঠিকানা"],
           context: ctx,
           booking: {
@@ -663,7 +637,7 @@ export async function processPatientMessage(
             doctorName,
             date: appointmentDate,
             time: timeSlot,
-            smsStatus: sms.status,
+            smsStatus: "not_configured",
           },
         };
       } catch (err) {
@@ -737,7 +711,7 @@ export async function processPatientMessage(
     }
 
     const fingerprint = `${doctorName}|${chamberDate}|${patientPhone}`;
-    if (ctx.last_booking_fingerprint === fingerprint && ctx.booking_status === "CONFIRMED") {
+    if (ctx.last_booking_fingerprint === fingerprint && (ctx.booking_status === "CONFIRMED" || ctx.booking_status === "PENDING")) {
       return {
         reply:
           "আপনার এই বুকিংটি ইতিমধ্যেই নিশ্চিত করা হয়েছে। নতুন কোনো পরিবর্তনের জন্য 01895-613801 নম্বরে যোগাযোগ করুন।",
@@ -750,10 +724,9 @@ export async function processPatientMessage(
       await connectDB();
       const randomDigits = Math.floor(10000 + Math.random() * 90000);
       const bookingCode = `TOH-${new Date().getFullYear()}-${randomDigits}`;
-      const activeDoc = directory.find((d) => d.name === doctorName);
 
-      // 1. Save to MongoDB first
-      const created = await Appointment.create({
+      // Save booking as PENDING — SMS is sent ONLY when admin confirms the booking!
+      await Appointment.create({
         bookingCode,
         patientName,
         patientEmail: "chatbot@trustonehospitalpvt.com",
@@ -766,41 +739,16 @@ export async function processPatientMessage(
         notes: `AI Chatbot Booking | বয়স: ${patientAge}`,
         status: "pending",
         smsStatus: "not_configured",
+        smsDetail: "Pending admin confirmation — SMS will be sent when marked Confirmed.",
       });
-
-      // 2. Send instant confirmation SMS to patient's mobile number
-      const sms = await sendAppointmentBookingSms({
-        bookingCode,
-        patientName,
-        patientPhone,
-        doctorName,
-        department,
-        appointmentDate: chamberDate,
-        timeSlot: chamberTime,
-        doctorPhone: activeDoc?.serial || HOSPITAL_KNOWLEDGE.serial,
-      });
-
-      await Appointment.findByIdAndUpdate(created._id, {
-        smsStatus: sms.status,
-        smsMessage: sms.message,
-        smsDetail: sms.detail,
-        smsSentAt: sms.sentAt ? new Date(sms.sentAt) : undefined,
-      }).catch(() => { });
 
       ctx.booking_step = "confirmed";
-      ctx.booking_status = "CONFIRMED";
+      ctx.booking_status = "PENDING";
       ctx.current_booking_intent = false;
       ctx.last_booking_fingerprint = fingerprint;
 
-      const smsLine =
-        sms.status === "sent"
-          ? `\n📲 কনফার্মেশন SMS সফলভাবে আপনার নম্বর (${maskPhone(patientPhone)})-এ পাঠানো হয়েছে।`
-          : sms.status === "not_configured"
-            ? `\n📲 (লাইভ SMS পাঠাতে .env.local-এ BulkSMSBD কী সেট করা প্রয়োজন।)`
-            : `\n📲 SMS পাঠাতে সমস্যা হয়েছে (${sms.detail}) — অনুগ্রহ করে বুকিং কোডটি সংরক্ষণ করুন।`;
-
       return {
-        reply: `আপনার সিরিয়াল সফলভাবে নিশ্চিত ও ডাটাবেজে সংরক্ষিত হয়েছে। ✅\nরোগীর নাম: ${patientName}\nবয়স: ${patientAge}\nমোবাইল: ${maskPhone(patientPhone)}\nচিকিৎসক: ${doctorName}\nতারিখ: ${formatIsoToDisplayBn(chamberDate)} (${chamberWd.bn})\nসময়: ${chamberTime}\nসিরিয়াল / বুকিং কোড: ${bookingCode}${smsLine}\n\nট্রাস্ট ওয়ান হসপিটাল (প্রা.)\nসিরিয়াল ও তথ্য: 01895-613801`,
+        reply: `আপনার বুকিং রিকোয়েস্টটি সফলভাবে জমা হয়েছে (স্ট্যাটাস: পেন্ডিং)। ⏳\nরোগীর নাম: ${patientName}\nবয়স: ${patientAge}\nমোবাইল: ${maskPhone(patientPhone)}\nচিকিৎসক: ${doctorName}\nতারিখ: ${formatIsoToDisplayBn(chamberDate)} (${chamberWd.bn})\nসময়: ${chamberTime}\nবুকিং কোড: ${bookingCode}\n\n📲 হাসপাতাল কর্তৃপক্ষ আপনার সিরিয়াল কনফার্ম করলে সাথে সাথেই আপনার নম্বরে কনফার্মেশন SMS চলে যাবে।\n\nট্রাস্ট ওয়ান হসপিটাল (প্রা.)\nসিরিয়াল ও তথ্য: 01895-613801`,
         quickReplies: ["আজকের ডাক্তার তালিকা", "হাসপাতালের ঠিকানা"],
         context: ctx,
         booking: {
@@ -808,7 +756,7 @@ export async function processPatientMessage(
           doctorName,
           date: chamberDate,
           time: chamberTime,
-          smsStatus: sms.status,
+          smsStatus: "not_configured",
         },
       };
     } catch (err) {

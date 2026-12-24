@@ -423,12 +423,23 @@ export default function AdminDashboard({
   }
 
   async function handleUpdateAppointment(id: string, status: string) {
-    await fetch(`/api/appointments/${id}`, {
+    const res = await fetch(`/api/appointments/${id}`, {
       method: "PATCH",
       headers: { "Content-Type": "application/json" },
       body: JSON.stringify({ status }),
     });
-    showToast(`Appointment marked as ${status}.`);
+    const data = await res.json().catch(() => null);
+    if (status === "confirmed" && data?.sms) {
+      if (data.sms.status === "sent") {
+        showToast("Appointment Confirmed & SMS sent to patient!");
+      } else if (data.sms.status === "not_configured") {
+        showToast("Appointment Confirmed! (BulkSMSBD key not configured.)");
+      } else {
+        showToast(`Confirmed, but SMS failed: ${data.sms.detail || "Check BulkSMSBD"}`);
+      }
+    } else {
+      showToast(`Appointment marked as ${status}.`);
+    }
     fetchAll();
   }
 
@@ -1167,6 +1178,7 @@ export default function AdminDashboard({
                   <th className="px-5 py-3.5">Doctor / Dept</th>
                   <th className="px-5 py-3.5">Schedule</th>
                   <th className="px-5 py-3.5">Status</th>
+                  <th className="px-5 py-3.5">SMS Status</th>
                   <th className="px-5 py-3.5 text-right">Action</th>
                 </tr>
               </thead>
@@ -1207,6 +1219,51 @@ export default function AdminDashboard({
                         <option value="completed">Completed</option>
                         <option value="cancelled">Cancelled</option>
                       </select>
+                    </td>
+                    <td className="px-5 py-4">
+                      {apt.smsStatus === "sent" ? (
+                        <div title={apt.smsDetail || "SMS sent successfully"}>
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-emerald-100 text-emerald-800 text-[11px] font-bold whitespace-nowrap">
+                            ✓ Sent
+                          </span>
+                          {apt.smsSentAt && (
+                            <p className="text-[10px] text-slate-400 mt-1 whitespace-nowrap">
+                              {new Date(apt.smsSentAt).toLocaleString("en-GB", {
+                                timeZone: "Asia/Dhaka",
+                                day: "2-digit",
+                                month: "short",
+                                hour: "2-digit",
+                                minute: "2-digit",
+                              })}
+                            </p>
+                          )}
+                        </div>
+                      ) : apt.smsStatus === "failed" ? (
+                        <div title={apt.smsDetail || "SMS failed"}>
+                          <span className="inline-flex items-center gap-1 px-2.5 py-1 rounded-full bg-rose-100 text-rose-700 text-[11px] font-bold whitespace-nowrap">
+                            ✗ Failed
+                          </span>
+                          {apt.smsDetail && (
+                            <p className="text-[10px] text-rose-600 mt-1 max-w-[160px] truncate">
+                              {apt.smsDetail}
+                            </p>
+                          )}
+                        </div>
+                      ) : (
+                        <span
+                          title={
+                            apt.smsDetail ||
+                            "SMS will be sent when marked Confirmed."
+                          }
+                          className={`inline-flex items-center gap-1 px-2.5 py-1 rounded-full text-[11px] font-bold whitespace-nowrap ${
+                            apt.status === "pending"
+                              ? "bg-amber-50 text-amber-700 border border-amber-200/80"
+                              : "bg-slate-100 text-slate-600"
+                          }`}
+                        >
+                          {apt.status === "pending" ? "Pending" : "Not Sent"}
+                        </span>
+                      )}
                     </td>
                     <td className="px-5 py-4 text-right">
                       <button

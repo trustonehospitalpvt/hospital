@@ -17,6 +17,11 @@ import {
   type ChatHistoryTurn,
 } from "@/lib/gemini";
 import {
+  chargeAiReply,
+  checkAiAccess,
+  type AiBlockReason,
+} from "@/lib/ai-billing";
+import {
   addDaysIso,
   formatDailyListEntriesForAi,
   formatIsoToDisplayBn,
@@ -51,7 +56,9 @@ export interface ChatResponse {
   reply: string;
   quickReplies: string[];
   context: ChatContext;
-  aiProvider?: "gemini" | "fallback";
+  aiProvider?: "gemini" | "fallback" | "blocked";
+  billingBlocked?: boolean;
+  billingReason?: AiBlockReason;
   booking?: {
     bookingCode: string;
     doctorName: string;
@@ -449,6 +456,68 @@ function isDoctorAvailableOnWeekday(doc: KnowledgeDoctor, weekdayIndex: number):
 }
 
 export async function processPatientMessage(
+  rawMessage: string,
+  incomingContext?: ChatContext,
+  selectedDate?: string,
+  history: ChatHistoryTurn[] = []
+): Promise<ChatResponse> {
+  const message = rawMessage.trim();
+  const ctx: ChatContext = { ...(incomingContext || {}) };
+  const isEn = isEnglishQuery(message);
+
+  // Strictly enforce AI subscription / balance billing — NO free AI usage!
+  let access;
+  try {
+    access = await checkAiAccess();
+  } catch (err) {
+    console.error("AI billing check failed:", err);
+    return {
+      reply: isEn
+        ? "Your balance is low or billing status could not be verified. Please recharge to continue using AI Assistant. (Call: 01895-613801)"
+        : "আপনার AI ব্যালেন্স যাচাই করা যায়নি অথবা ব্যালেন্স শেষ হয়ে গেছে। সেবা চালু রাখতে অনুগ্রহ করে রিচার্জ করুন। (কল: 01895-613801)",
+      quickReplies: [],
+      context: ctx,
+      aiProvider: "blocked",
+      billingBlocked: true,
+      billingReason: "low_balance",
+    };
+  }
+
+  if (!access.allowed) {
+    return {
+      reply: isEn ? access.messageEn : access.messageBn,
+      quickReplies: [],
+      context: ctx,
+      aiProvider: "blocked",
+      billingBlocked: true,
+      billingReason: access.reason || "low_balance",
+    };
+  }
+
+  // Reserve/deduct balance atomically BEFORE running Gemini or replying
+  if (access.shouldChargePerReply) {
+    const charged = await chargeAiReply(access.costPerReplyUsd);
+    if (!charged) {
+      return {
+        reply: isEn ? access.messageEn : access.messageBn,
+        quickReplies: [],
+        context: ctx,
+        aiProvider: "blocked",
+        billingBlocked: true,
+        billingReason: "low_balance",
+      };
+    }
+  }
+
+  return processPatientMessageInternal(
+    rawMessage,
+    incomingContext,
+    selectedDate,
+    history
+  );
+}
+
+async function processPatientMessageInternal(
   rawMessage: string,
   incomingContext?: ChatContext,
   selectedDate?: string,

@@ -27,6 +27,7 @@ interface ChatMessage {
   text: string;
   quickReplies?: string[];
   bookingCode?: string;
+  billingBlocked?: boolean;
 }
 
 const WELCOME_BN = {
@@ -89,11 +90,37 @@ export default function HospitalChatWidget() {
   const [context, setContext] = useState<ChatContext>({});
   const [input, setInput] = useState("");
   const [sending, setSending] = useState(false);
-  const [aiProvider, setAiProvider] = useState<"gemini" | "fallback" | null>(
+  const [aiProvider, setAiProvider] = useState<"gemini" | "fallback" | "blocked" | null>(
     null
   );
+  const [billingStatus, setBillingStatus] = useState<{
+    blocked: boolean;
+    messageBn: string;
+    messageEn: string;
+  }>({ blocked: false, messageBn: "", messageEn: "" });
   const [selectedDate, setSelectedDate] = useState<string>(getDhakaTodayIso);
   const scrollRef = useRef<HTMLDivElement | null>(null);
+
+  useEffect(() => {
+    if (!open) return;
+    let cancelled = false;
+    fetch("/api/ai-billing/public-status", { cache: "no-store" })
+      .then((res) => (res.ok ? res.json() : null))
+      .then((data) => {
+        if (!cancelled && data?.ok) {
+          setBillingStatus({
+            blocked: Boolean(data.blocked),
+            messageBn: data.messageBn || "",
+            messageEn: data.messageEn || "",
+          });
+          if (data.blocked) setAiProvider("blocked");
+        }
+      })
+      .catch(() => {});
+    return () => {
+      cancelled = true;
+    };
+  }, [open]);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -156,8 +183,16 @@ export default function HospitalChatWidget() {
       if (data.context) {
         setContext(data.context);
       }
-      if (data.aiProvider === "gemini" || data.aiProvider === "fallback") {
+      if (data.aiProvider === "gemini" || data.aiProvider === "fallback" || data.aiProvider === "blocked") {
         setAiProvider(data.aiProvider);
+      }
+      if (data.billingBlocked) {
+        setBillingStatus((prev) => ({
+          ...prev,
+          blocked: true,
+          messageBn: isBn ? data.reply : prev.messageBn || data.reply,
+          messageEn: !isBn ? data.reply : prev.messageEn || data.reply,
+        }));
       }
 
       const botMsg: ChatMessage = {
@@ -166,6 +201,7 @@ export default function HospitalChatWidget() {
         text: data.reply,
         quickReplies: Array.isArray(data.quickReplies) ? data.quickReplies : [],
         bookingCode: data.booking?.bookingCode,
+        billingBlocked: Boolean(data.billingBlocked),
       };
       setMessages((prev) => [...prev, botMsg]);
     } catch {
@@ -275,6 +311,18 @@ export default function HospitalChatWidget() {
             </div>
           </div>
 
+          {/* Low Balance / Recharge Required Banner */}
+          {billingStatus.blocked && (
+            <div className="bg-amber-50 border-b border-amber-200 px-3.5 py-2.5 text-[11px] text-amber-900 font-semibold leading-snug shrink-0">
+              ⚠️{" "}
+              {isBn
+                ? billingStatus.messageBn ||
+                  "আপনার AI ব্যালেন্স শেষ হয়ে গেছে। AI চ্যাটবট ব্যবহার চালিয়ে যেতে অনুগ্রহ করে রিচার্জ করুন।"
+                : billingStatus.messageEn ||
+                  "Your balance is low. Please recharge to continue using AI Assistant."}
+            </div>
+          )}
+
           {/* Active Doctor Context Pill */}
           {context.active_doctor_name && (
             <div className="bg-blue-50 border-b border-blue-100 px-4 py-1.5 flex items-center justify-between text-[11px] text-[#1D6CF6] font-semibold shrink-0">
@@ -310,7 +358,9 @@ export default function HospitalChatWidget() {
                     className={`max-w-[88%] rounded-2xl px-3.5 py-2.5 text-[13px] leading-relaxed whitespace-pre-line shadow-2xs ${
                       isUser
                         ? "bg-[#1D6CF6] text-white rounded-br-sm"
-                        : "bg-white text-slate-800 border border-slate-200/70 rounded-bl-sm"
+                        : msg.billingBlocked
+                          ? "bg-amber-50 text-amber-950 border border-amber-300 rounded-bl-sm font-medium"
+                          : "bg-white text-slate-800 border border-slate-200/70 rounded-bl-sm"
                     }`}
                   >
                     {renderMessageWithLinks(msg.text, isUser)}

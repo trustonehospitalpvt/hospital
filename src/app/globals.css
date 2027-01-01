@@ -50,4 +50,16 @@ h4 {
   body {
     background: #ffffff !important;
   }
+  .vat-invoice-overlay {
+    position: static !important;
+    background: #ffffff !important;
+    padding: 0 !important;
+    overflow: visible !important;
+  }
+  .vat-invoice-print {
+    max-width: 100% !important;
+    box-shadow: none !important;
+    border-radius: 0 !important;
+    margin: 0 !important;
+  }
 }

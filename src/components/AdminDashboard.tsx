@@ -10,6 +10,7 @@ import {
   Check,
   Cloud,
   Copy,
+  CreditCard,
   Database,
   FileText,
   ImageIcon,
@@ -34,6 +35,7 @@ import NoticeManager from "@/components/admin/NoticeManager";
 import HeroSliderManager from "@/components/admin/HeroSliderManager";
 import DailyDoctorListManager from "@/components/admin/DailyDoctorListManager";
 import SocialChannelsManager from "@/components/admin/SocialChannelsManager";
+import AiBillingManager from "@/components/admin/AiBillingManager";
 import type {
   AppointmentDTO,
   BlogPostDTO,
@@ -44,6 +46,7 @@ import type {
 
 type TabId =
   | "overview"
+  | "ai-billing"
   | "daily-list"
   | "notices"
   | "hero-slides"
@@ -138,6 +141,7 @@ export default function AdminDashboard({
     if (typeof window !== "undefined") {
       const p = new URLSearchParams(window.location.search).get("tab");
       if (
+        p === "ai-billing" ||
         p === "social" ||
         p === "daily-list" ||
         p === "notices" ||
@@ -584,6 +588,7 @@ export default function AdminDashboard({
 
   const TABS: { id: TabId; label: string; icon: React.ElementType; count?: number }[] = [
     { id: "overview", label: "Overview", icon: LayoutDashboard },
+    { id: "ai-billing", label: "AI Subscription", icon: CreditCard },
     { id: "daily-list", label: "Daily Doctor List", icon: CalendarCheck },
     { id: "notices", label: "Notice Bar", icon: Megaphone },
     { id: "hero-slides", label: "Hero Slider", icon: SlidersHorizontal },
@@ -683,6 +688,11 @@ export default function AdminDashboard({
             );
           })}
         </div>
+
+        {/* AI SUBSCRIPTION & 15% VAT BILLING */}
+        {activeTab === "ai-billing" && (
+          <AiBillingManager showToast={showToast} />
+        )}
 
         {/* DAILY DOCTOR LIST BUILDER (12 Demo Poster Styles + AI Sync) */}
         {activeTab === "daily-list" && (

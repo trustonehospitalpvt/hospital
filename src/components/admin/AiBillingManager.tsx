@@ -249,7 +249,7 @@ export default function AiBillingManager({
           setPresets(Array.isArray(data.presets) ? data.presets : []);
         }
       })
-      .catch(() => {})
+      .catch(() => { })
       .finally(() => {
         if (!cancelled) setLoading(false);
       });
@@ -474,19 +474,17 @@ export default function AiBillingManager({
       <div className="space-y-6 no-print">
         {/* Status Alert Banner */}
         <div
-          className={`rounded-3xl p-5 border flex flex-col md:flex-row items-start md:items-center justify-between gap-4 ${
-            isBlocked
+          className={`rounded-3xl p-5 border flex flex-col md:flex-row items-start md:items-center justify-between gap-4 ${isBlocked
               ? "bg-amber-50 border-amber-300 text-amber-950"
               : "bg-emerald-50 border-emerald-200 text-emerald-950"
-          }`}
+            }`}
         >
           <div className="flex items-start gap-3">
             <div
-              className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${
-                isBlocked
+              className={`w-10 h-10 rounded-2xl flex items-center justify-center shrink-0 ${isBlocked
                   ? "bg-amber-200/80 text-amber-900"
                   : "bg-emerald-200/70 text-emerald-800"
-              }`}
+                }`}
             >
               {isBlocked ? (
                 <ShieldAlert className="w-5 h-5" />
@@ -497,26 +495,24 @@ export default function AiBillingManager({
             <div>
               <h2 className="font-bold text-base">
                 {isBlocked
-                  ? `AI Chatbot Blocked — ${
-                      access?.reason === "unpaid_invoice"
-                        ? `Unpaid Invoice (${access.unpaidInvoice?.invoiceNumber || "Pay First"} — ${fmtUsd(access.unpaidInvoice?.totalUsd ?? 0)} USD)`
-                        : access?.reason === "suspended"
-                          ? "Subscription Suspended"
-                          : access?.reason === "expired"
-                            ? "Subscription Expired"
-                            : "Low Balance / Recharge Required"
-                    }`
+                  ? `AI Chatbot Blocked — ${access?.reason === "unpaid_invoice"
+                    ? `Unpaid Invoice (${access.unpaidInvoice?.invoiceNumber || "Pay First"} — ${fmtUsd(access.unpaidInvoice?.totalUsd ?? 0)} USD)`
+                    : access?.reason === "suspended"
+                      ? "Subscription Suspended"
+                      : access?.reason === "expired"
+                        ? "Subscription Expired"
+                        : "Low Balance / Recharge Required"
+                  }`
                   : "AI Chatbot Subscription Active"}
               </h2>
               <p className="text-xs opacity-90 mt-0.5">
                 {isBlocked
-                  ? `Free usage is disabled. Visitors on Website, Messenger & WhatsApp currently see: "${
-                      access?.messageEn ||
-                      "Your balance is low. Please recharge (minimum $10.00 USD) to continue using AI Assistant."
-                    }"`
+                  ? `Free usage is disabled. Visitors on Website, Messenger & WhatsApp currently see: "${access?.messageEn ||
+                  "Your balance is low. Please recharge (minimum $10.00 USD) to continue using AI Assistant."
+                  }"`
                   : `Paid USD mode active (${sub?.billingMode}). Minimum recharge: ${fmtUsd(
-                      MIN_RECHARGE_USD
-                    )}. All invoices add ${vatPercent}% VAT.`}
+                    MIN_RECHARGE_USD
+                  )}. All invoices add ${vatPercent}% VAT.`}
               </p>
             </div>
           </div>
@@ -533,11 +529,10 @@ export default function AiBillingManager({
             <button
               type="button"
               onClick={handleToggleSuspend}
-              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${
-                sub?.status === "suspended"
+              className={`inline-flex items-center gap-1.5 px-3 py-2 rounded-xl text-xs font-semibold transition-colors ${sub?.status === "suspended"
                   ? "bg-emerald-600 hover:bg-emerald-700 text-white"
                   : "bg-rose-600 hover:bg-rose-700 text-white"
-              }`}
+                }`}
             >
               {sub?.status === "suspended" ? "Resume AI" : "Suspend AI"}
             </button>
@@ -559,11 +554,10 @@ export default function AiBillingManager({
               <Wallet className="w-4 h-4 text-teal-600" />
             </div>
             <p
-              className={`text-2xl font-extrabold mt-2 ${
-                (sub?.balanceUsd ?? 0) <= (sub?.lowBalanceThresholdUsd ?? 2)
+              className={`text-2xl font-extrabold mt-2 ${(sub?.balanceUsd ?? 0) <= (sub?.lowBalanceThresholdUsd ?? 2)
                   ? "text-rose-600"
                   : "text-teal-700"
-              }`}
+                }`}
             >
               {fmtUsd(sub?.balanceUsd ?? 0)}
             </p>
@@ -581,13 +575,12 @@ export default function AiBillingManager({
               {fmtDate(sub?.expiresAt)}
             </p>
             <p
-              className={`text-[11px] font-bold mt-1 ${
-                expiryMeta.tone === "emerald"
+              className={`text-[11px] font-bold mt-1 ${expiryMeta.tone === "emerald"
                   ? "text-emerald-600"
                   : expiryMeta.tone === "amber"
                     ? "text-amber-600"
                     : "text-rose-600"
-              }`}
+                }`}
             >
               {expiryMeta.label}
             </p>
@@ -886,7 +879,7 @@ export default function AiBillingManager({
               {presets.map((preset) => {
                 const subAmt =
                   preset.id === "monthly_15" &&
-                  (sub?.monthlyFeeUsd ?? 0) >= MIN_RECHARGE_USD
+                    (sub?.monthlyFeeUsd ?? 0) >= MIN_RECHARGE_USD
                     ? sub!.monthlyFeeUsd
                     : preset.subtotalUsd;
                 const vat = round2(subAmt * vatRate);
@@ -974,9 +967,8 @@ export default function AiBillingManager({
                   required
                   value={customAmount}
                   onChange={(e) => setCustomAmount(e.target.value)}
-                  className={`w-full px-3 py-2 rounded-xl border text-sm ${
-                    isBelowMinimum ? "border-rose-400 bg-rose-50/40" : "border-slate-200"
-                  }`}
+                  className={`w-full px-3 py-2 rounded-xl border text-sm ${isBelowMinimum ? "border-rose-400 bg-rose-50/40" : "border-slate-200"
+                    }`}
                 />
               </div>
             </div>
@@ -1328,7 +1320,7 @@ export default function AiBillingManager({
               <div className="flex flex-col sm:flex-row justify-between gap-4 border-b border-slate-200 pb-6">
                 <div>
                   <h2 className="text-2xl font-extrabold text-[#0A1D37] tracking-tight">
-                    TAX INVOICE
+                    INVOICE
                   </h2>
                   <p className="text-xs font-semibold text-teal-700 mt-1">
                     {viewInvoice.vendorName}

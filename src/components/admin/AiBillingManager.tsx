@@ -50,7 +50,7 @@ interface AiSubscriptionDTO {
 
 interface AiAccessDTO {
   allowed: boolean;
-  reason?: "low_balance" | "expired" | "suspended";
+  reason?: "unpaid_invoice" | "low_balance" | "expired" | "suspended";
   currency: "USD";
   billingMode: "balance" | "monthly" | "both";
   balanceUsd: number;
@@ -59,6 +59,11 @@ interface AiAccessDTO {
   minRechargeUsd: number;
   expiresAt: string | null;
   lowBalance: boolean;
+  unpaidInvoice?: {
+    invoiceNumber: string;
+    totalUsd: number;
+    status: string;
+  } | null;
   messageBn: string;
   messageEn: string;
 }
@@ -493,11 +498,13 @@ export default function AiBillingManager({
               <h2 className="font-bold text-base">
                 {isBlocked
                   ? `AI Chatbot Blocked — ${
-                      access?.reason === "suspended"
-                        ? "Subscription Suspended"
-                        : access?.reason === "expired"
-                          ? "Subscription Expired"
-                          : "Low Balance / Recharge Required"
+                      access?.reason === "unpaid_invoice"
+                        ? `Unpaid Invoice (${access.unpaidInvoice?.invoiceNumber || "Pay First"} — ${fmtUsd(access.unpaidInvoice?.totalUsd ?? 0)} USD)`
+                        : access?.reason === "suspended"
+                          ? "Subscription Suspended"
+                          : access?.reason === "expired"
+                            ? "Subscription Expired"
+                            : "Low Balance / Recharge Required"
                     }`
                   : "AI Chatbot Subscription Active"}
               </h2>
@@ -832,7 +839,27 @@ export default function AiBillingManager({
               />
             </div>
 
-            <div className="flex justify-end">
+            <div className="flex flex-wrap items-center justify-between gap-2">
+              <button
+                type="button"
+                onClick={async () => {
+                  const res = await fetch("/api/ai-billing", {
+                    method: "PUT",
+                    headers: { "Content-Type": "application/json" },
+                    body: JSON.stringify({ resetBalance: true }),
+                  });
+                  const data = await res.json();
+                  if (res.ok && data.ok) {
+                    setSub(data.subscription);
+                    setForm(data.subscription);
+                    setAccess(data.access);
+                    showToast("Wallet reset to $0.00 & expiry cleared.");
+                  }
+                }}
+                className="px-4 py-2 rounded-xl bg-rose-50 hover:bg-rose-100 text-rose-700 border border-rose-200 text-xs font-semibold cursor-pointer"
+              >
+                Reset Balance to $0 &amp; Clear Expiry
+              </button>
               <button
                 type="submit"
                 disabled={savingSettings}

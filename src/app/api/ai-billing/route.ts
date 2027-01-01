@@ -137,6 +137,11 @@ export async function PUT(req: NextRequest) {
       }
     }
 
+    if (body.resetBalance === true) {
+      update.balanceUsd = 0;
+      update.expiresAt = null;
+    }
+
     const updated = await AiSubscription.findOneAndUpdate(
       { key: "primary" },
       { $set: update },

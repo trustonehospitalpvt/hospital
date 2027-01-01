@@ -191,7 +191,11 @@ export async function getOrCreateAiSubscription(): Promise<IAiSubscription> {
   return sub;
 }
 
-export type AiBlockReason = "low_balance" | "expired" | "suspended";
+export type AiBlockReason =
+  | "unpaid_invoice"
+  | "low_balance"
+  | "expired"
+  | "suspended";
 
 export interface AiAccessCheck {
   allowed: boolean;
@@ -205,6 +209,11 @@ export interface AiAccessCheck {
   minRechargeUsd: number;
   expiresAt: string | null;
   lowBalance: boolean;
+  unpaidInvoice?: {
+    invoiceNumber: string;
+    totalUsd: number;
+    status: string;
+  } | null;
   messageBn: string;
   messageEn: string;
 }
@@ -263,6 +272,48 @@ export async function checkAiAccess(): Promise<AiAccessCheck> {
       messageBn: defaultBn,
       messageEn: defaultEn,
     };
+  }
+
+  // Strictly block AI usage whenever there is ANY unpaid / pending-verification invoice!
+  if (sub.enabled) {
+    const unpaid = await AiInvoice.findOne({
+      status: { $in: ["unpaid", "pending_verification"] },
+    })
+      .sort({ createdAt: -1 })
+      .select("invoiceNumber totalUsd status")
+      .lean()
+      .catch(() => null);
+
+    if (unpaid) {
+      const pendingLabelEn =
+        unpaid.status === "pending_verification"
+          ? "awaiting payment verification"
+          : "unpaid";
+      const pendingLabelBn =
+        unpaid.status === "pending_verification"
+          ? "পেমেন্ট যাচাইয়ের অপেক্ষায় রয়েছে"
+          : "অপরিশোধিত রয়েছে";
+      return {
+        allowed: false,
+        reason: "unpaid_invoice",
+        shouldChargePerReply: false,
+        currency: "USD",
+        billingMode,
+        balanceUsd,
+        costPerReplyUsd,
+        vatRate,
+        minRechargeUsd: MIN_RECHARGE_USD,
+        expiresAt,
+        lowBalance,
+        unpaidInvoice: {
+          invoiceNumber: unpaid.invoiceNumber,
+          totalUsd: roundUsd(unpaid.totalUsd ?? 0),
+          status: unpaid.status,
+        },
+        messageBn: `আপনার একটি ইনভয়েস ${pendingLabelBn}। AI চ্যাটবট ব্যবহার করতে অনুগ্রহ করে আগে পেমেন্ট সম্পন্ন করুন। (জরুরি তথ্য ও সিরিয়ালের জন্য কল করুন: 01895-613801)`,
+        messageEn: `Payment required! You have an invoice that is ${pendingLabelEn}. Please complete payment first to continue using AI Assistant. (For urgent info or serial booking, please call: 01895-613801)`,
+      };
+    }
   }
 
   const now = Date.now();
